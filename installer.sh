@@ -10,6 +10,8 @@ COUT=0
 SITE=
 LOCAL=0
 DISCRET=0
+STUDIO_OUI=1
+JOURNAUX=0
 stop() { echo "Erreur : $*" >&2; exit 1; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -18,6 +20,8 @@ while [ $# -gt 0 ]; do
 		--site) SITE=${2:?}; shift 2 ;;
 		--local) LOCAL=1; shift ;;
 		--discret) DISCRET=1; shift ;; # n'affiche pas le mot de passe
+		--sans-studio) STUDIO_OUI=0; shift ;; # sans le tableau de bord de Supabase
+		--journaux) JOURNAUX=1; shift ;; # journaux de tous les services dans Studio, plus gourmand
 		*) stop "option inconnue : $1" ;;
 	esac
 done
@@ -27,16 +31,22 @@ ICI=$(cd "$(dirname "$0")" && pwd)
 if [ "$LOCAL" = 1 ]; then
 	API=http://api.localhost
 	CONSOLE=http://console.localhost
+	STUDIO=http://studio.localhost
 else
 	echo "$DOMAINE" | grep -Eq '^([a-z0-9-]+\.)+[a-z]{2,}$' || stop "indiquez --domaine exemple.fr"
 	API=https://api.$DOMAINE
 	CONSOLE=https://console.$DOMAINE
-	for h in "api.$DOMAINE" "console.$DOMAINE"; do
+	STUDIO=https://studio.$DOMAINE
+	noms="api.$DOMAINE console.$DOMAINE"
+	[ "$STUDIO_OUI" = 0 ] || noms="$noms studio.$DOMAINE"
+	for h in $noms; do
 		getent hosts "$h" >/dev/null || stop "$h ne mène nulle part. Créez d'abord ce nom chez votre hébergeur de domaine, vers l'adresse de ce serveur."
 	done
 fi
 memoire=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
 [ "$memoire" -ge 3500 ] || stop "il faut au moins 4 Go de mémoire (ici : $memoire Mo)"
+[ "$JOURNAUX" = 0 ] || [ "$STUDIO_OUI" = 1 ] || stop "les journaux se lisent dans Studio : retirez --sans-studio"
+[ "$JOURNAUX" = 0 ] || [ "$memoire" -ge 7000 ] || stop "--journaux demande au moins 8 Go de mémoire"
 : "${SITE:=$API}"
 
 echo "1/4 Téléchargement de la version officielle ($REF)"
@@ -58,7 +68,14 @@ regle() { # regle NOM valeur : remplace la ligne, ou l'ajoute
 	if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >>.env; fi
 }
 MOT=$(openssl rand -hex 12)
-regle COMPOSE_FILE docker-compose.yml:docker-compose.hosta.yml
+FICHIERS=docker-compose.yml:docker-compose.hosta.yml
+[ "$JOURNAUX" = 0 ] || FICHIERS=$FICHIERS:docker-compose.logs.yml
+regle COMPOSE_FILE "$FICHIERS"
+if [ "$STUDIO_OUI" = 1 ]; then
+	regle COMPOSE_PROFILES studio
+	regle HOSTA_STUDIO "$STUDIO"
+	sed "s|^ADRESSE_STUDIO|$STUDIO|" hosta/serveur/sites/studio.caddy >sites/studio.caddy
+fi
 regle SUPABASE_PUBLIC_URL "$API"
 regle API_EXTERNAL_URL "$API/auth/v1"
 regle SITE_URL "$SITE"
@@ -86,5 +103,6 @@ echo "C'est prêt."
 echo "  Console      : $CONSOLE"
 if [ "$DISCRET" = 1 ]; then echo "  Mot de passe : dans $CIBLE/.env, ligne HOSTA_MOT_DE_PASSE"; else echo "  Mot de passe : $MOT"; fi
 echo "  API          : $API"
+[ "$STUDIO_OUI" = 0 ] || echo "  Studio       : $STUDIO (nom et mot de passe : lignes DASHBOARD_ de $CIBLE/.env)"
 echo
 echo "Reste à faire : les courriels (lignes SMTP_ de $CIBLE/.env) et la copie des sauvegardes ailleurs (hosta/outils/copie-externe.sh)."

@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: echo "127.0.0.1 api.localhost console.localhost site.localhost" | sudo tee -a /etc/hosts
+      - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
       - run: sudo sh installer.sh --local
       - name: Compte, API, fichiers, sauvegarde et restauration
         run: |

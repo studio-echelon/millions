@@ -1,7 +1,7 @@
 # Surcouche Hosta, posée sur le docker-compose.yml officiel de Supabase.
 # Demande Docker Compose 2.24.4 ou plus récent (balises !reset et !override).
 services:
-  # La console Hosta remplace Studio. Pour le rallumer un jour : docker compose --profile studio up -d
+  # Studio s'allume avec COMPOSE_PROFILES=studio dans le .env (fait par l'installateur, sauf --sans-studio).
   studio:
     profiles: [studio]
   meta:
@@ -56,6 +56,7 @@ services:
       HOSTA_MOT_DE_PASSE: ${HOSTA_MOT_DE_PASSE}
       HOSTA_SECRET: ${HOSTA_SECRET}
       HOSTA_ADRESSE_PUBLIQUE: ${SUPABASE_PUBLIC_URL}
+      HOSTA_STUDIO: ${HOSTA_STUDIO:-}
       HOSTA_COUT_MENSUEL: ${HOSTA_COUT_MENSUEL:-0}
       HOSTA_BUDGET_MENSUEL: ${HOSTA_BUDGET_MENSUEL:-30}
       HOSTA_FICHIER_MAX: ${HOSTA_FICHIER_MAX:-209715200}

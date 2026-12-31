@@ -20,6 +20,7 @@ const conf = {
   secret: E.HOSTA_SECRET || '',
   nom: E.HOSTA_NOM || 'Hosta',
   adresse: (E.HOSTA_ADRESSE_PUBLIQUE || '').replace(/\/$/, ''),
+  studio: E.HOSTA_STUDIO || '',
   https: (E.HOSTA_ADRESSE_PUBLIQUE || '').startsWith('https://'),
   clePublique: E.SUPABASE_PUBLISHABLE_KEY || E.ANON_KEY || '',
   cleSecrete: E.SUPABASE_SECRET_KEY || E.SERVICE_ROLE_KEY || '',
@@ -368,7 +369,7 @@ async function api(req, res, url) {
     case 'POST sauvegardes': return demanderSauvegarde();
     case 'GET transfert': return transfert.etat();
     case 'POST transfert': return transfert.lancer(await corps(req, 20000));
-    case 'GET branchement': return { adresse: conf.adresse, clePublique: conf.clePublique, mcp: !!conf.mcp, mcpEcrit: conf.mcpEcrit };
+    case 'GET branchement': return { adresse: conf.adresse, studio: conf.studio, clePublique: conf.clePublique, mcp: !!conf.mcp, mcpEcrit: conf.mcpEcrit };
     case 'POST branchement': return p[1] === 'mcp' ? { jeton: conf.mcp } : { cleSecrete: conf.cleSecrete };
     default: return refuse(404, 'Page inconnue.');
   }

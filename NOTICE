@@ -6,6 +6,8 @@ citée ici seulement pour dire avec quoi Hosta fonctionne.
 
 L'installateur télécharge ces logiciels depuis leurs sources officielles, sans les modifier :
   Supabase (configuration Docker), Realtime, Storage, Supavisor   Apache-2.0
+  Studio, postgres-meta, Logflare                                 Apache-2.0
+  Vector (seulement avec --journaux)                              MPL-2.0
   Supabase Auth, Edge Runtime, PostgREST                          MIT
   supabase/postgres                                               PostgreSQL
   Envoy, Caddy, imgproxy                                          Apache-2.0

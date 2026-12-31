@@ -21,6 +21,7 @@ Tu installes et entretiens Hosta sur le serveur de l'utilisateur. Le code comple
 Demande seulement ce qui manque :
 - l'accès SSH, par exemple `root@203.0.113.10` ;
 - le nom de domaine. Sans domaine, pour un essai, propose `203-0-113-10.sslip.io` (l'adresse du serveur avec des tirets) : ce service gratuit fait mener ce nom au serveur. Pour de vrais sites, il faut un vrai domaine ;
+- s'il n'a pas de serveur et veut payer 0 € : la partie « À 0 € par mois » du README. Il crée lui-même son compte. Dis-lui les limites ;
 - ce que coûte le serveur par mois, pour l'afficher dans la console (facultatif).
 
 ### 2. Vérifier le serveur, sans rien changer
@@ -34,7 +35,7 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 SERVEUR 'id -u; . /etc/os-release; ech
 - `/opt/hosta` existe déjà : c'est une mise à jour, pas une installation.
 - Pour un compte autre que root, ajoute `sudo` devant les commandes du serveur.
 
-Contrôle que `api.DOMAINE` et `console.DOMAINE` mènent à l'adresse du serveur. Sinon, donne les deux lignes à créer chez l'hébergeur du domaine (type A, l'adresse du serveur) et attends.
+Contrôle que `api.DOMAINE`, `console.DOMAINE` et `studio.DOMAINE` mènent à l'adresse du serveur. Sinon, donne les trois lignes à créer chez l'hébergeur du domaine (type A, l'adresse du serveur) et attends.
 
 ### 3. Envoyer et installer
 
@@ -72,6 +73,8 @@ Donne l'adresse de la console et la commande que l'utilisateur lance lui-même p
 ```sh
 ssh SERVEUR "grep ^HOSTA_MOT_DE_PASSE= /opt/hosta/.env"
 ```
+
+Studio, le tableau de bord de Supabase, est sur `https://studio.DOMAINE`. Ses accès sont dans le même fichier, lignes `DASHBOARD_`, à lire de la même façon.
 
 Dis aussi ce qui reste : les courriels (lignes `SMTP_` du `.env`, sinon pas de mot de passe oublié) et la copie des sauvegardes ailleurs (`hosta/outils/copie-externe.sh`).
 

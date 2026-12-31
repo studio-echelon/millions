@@ -21,6 +21,16 @@ Prix TTC relevés le 31 décembre 2026, « à partir de ». Vérifiez la durée 
 
 Le nom de domaine et l'envoi de courriels sont en plus.
 
+### À 0 € par mois
+
+Tous les logiciels sont gratuits. Seul le serveur se paie, et Oracle Cloud en prête un sans limite de durée (offre « Always Free », Ampere A1) : 2 cœurs et 12 Go de mémoire d'après les annonces de 2026. Vérifiez l'offre du jour, elle a été réduite de moitié en juin 2026.
+
+1. Créez une machine **VM.Standard.A1.Flex** avec **Ubuntu**, 2 cœurs, 12 Go.
+2. Dans la liste de sécurité du réseau, ouvrez les ports 80 et 443.
+3. Sans nom de domaine, utilisez `203-0-113-10.sslip.io`, avec l'adresse de votre serveur.
+
+Ce que ce choix coûte autrement : Oracle demande une carte bancaire, les machines gratuites manquent souvent, et Oracle peut arrêter une machine trop peu utilisée ou changer l'offre. Copiez vos sauvegardes ailleurs. C'est bien pour essayer ou pour un petit site, moins pour le site d'un client. Cette voie n'a pas encore été essayée.
+
 La 3D tourne dans l'ordinateur du visiteur, pas sur le serveur : celui-ci ne fait qu'envoyer les fichiers. Ce qui compte est donc leur poids. Compressez vos modèles (Draco ou Meshopt, textures KTX2).
 
 ## Installer avec Claude
@@ -36,7 +46,7 @@ Puis dites « installe Hosta sur mon VPS ». Claude vérifie le serveur, install
 
 ## Installer à la main
 
-Il faut un serveur Ubuntu ou Debian neuf, et deux noms chez votre hébergeur de domaine qui mènent à son adresse : `api.exemple.fr` et `console.exemple.fr`.
+Il faut un serveur Ubuntu ou Debian neuf, et trois noms chez votre hébergeur de domaine qui mènent à son adresse : `api.exemple.fr`, `console.exemple.fr` et `studio.exemple.fr`.
 
 ```sh
 git clone <adresse de ce dépôt> && cd hosta
@@ -44,6 +54,11 @@ sudo sh installer.sh --domaine exemple.fr --cout 17.64
 ```
 
 Le mot de passe de la console s'affiche à la fin. Il est aussi dans `/opt/hosta/.env`, avec toutes les clés : ne partagez jamais ce fichier.
+
+Studio, le tableau de bord officiel de Supabase, est installé aussi, protégé par les lignes `DASHBOARD_` du `.env`. Il a tous les droits sur la base. Deux options :
+
+- `--sans-studio` : plus léger, avec la console Hosta seule.
+- `--journaux` : ajoute les journaux de tous les services dans Studio. Il faut 8 Go de mémoire. L'outil qui les ramasse accède à Docker, donc à tout le serveur.
 
 Ensuite :
 
@@ -84,7 +99,7 @@ Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, 
 | Retour en arrière | À la minute, en option payante | Au jour près |
 | Fichiers loin du serveur | Servis par un CDN mondial | Servis depuis un seul endroit |
 | Copies de test (branches) | Oui | Non |
-| Console | Très complète | L'essentiel : tables, SQL, comptes, fichiers, sauvegardes |
+| Console | Très complète | Studio, leur tableau de bord en version auto-hébergée, plus la console Hosta |
 | Assistance | Oui | Non |
 
 ## Brancher Claude (MCP)
@@ -134,7 +149,7 @@ node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/mod
 
 ## Essais
 
-`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure et transfère une autre base.
+`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure, ouvre Studio et transfère une autre base.
 
 ## Licence
 

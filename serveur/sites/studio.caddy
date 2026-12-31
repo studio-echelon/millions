@@ -1,0 +1,6 @@
+# Studio, le tableau de bord officiel de Supabase. Nom et mot de passe : lignes DASHBOARD_ du .env.
+# Il donne tous les droits sur la base : pour le fermer, supprimez ce fichier puis « sh run.sh restart caddy ».
+ADRESSE_STUDIO {
+	reverse_proxy api-gw:8000
+	header -Server
+}
