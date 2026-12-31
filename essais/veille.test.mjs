@@ -1,12 +1,12 @@
 import { test, before, after } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http';
 import { banc } from './banc.mjs';
 let b; let c; let biscuit; const recues = []; const dort = (s) => new Promise((r) => setTimeout(r, s * 1000));
-const boite = http.createServer(async (q, r) => { let t = ''; for await (const x of q) t += x; recues.push(t); r.end('ok'); }).listen(4650);
+const boite = http.createServer(async (q, r) => { let t = ''; for await (const x of q) t += x; recues.push(t); r.end('ok'); }).listen(4750);
 const mcp = async (name, args = {}) => { const r = await fetch(`${b.url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${'jeton-mcp-essai-'.repeat(3)}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }); const x = (await r.json()).result; assert.ok(!x.isError, x.content[0].text); return JSON.parse(x.content[0].text); };
 const ap = async (m, p, d) => { const r = await fetch(`${b.url}/api/${p}`, { method: m, headers: { 'x-hosta': '1', cookie: biscuit || '' }, body: d && JSON.stringify(d) }); biscuit ||= r.headers.get('set-cookie')?.split(';')[0]; return { s: r.status, d: await r.json() }; };
 const attend = async (f, quoi) => { for (let i = 0; i < 60; i++) { if (await f()) return; await dort(0.25); } assert.fail(`rien vu : ${quoi}`); };
 const cles = async () => (await mcp('bilan')).problemes.map((x) => x.cle);
-before(async () => { b = await banc({ port: 4600, alerte: 'http://localhost:4650/', veille: '400' }); c = b.base.getPgClient(); await c.connect(); await ap('POST', 'entree', { motDePasse: 'mot-de-passe-essai' }); });
+before(async () => { b = await banc({ port: 4700, alerte: 'http://localhost:4750/', veille: '400' }); c = b.base.getPgClient(); await c.connect(); await ap('POST', 'entree', { motDePasse: 'mot-de-passe-essai' }); });
 after(async () => { await c.end().catch(() => {}); await b.fin(); boite.close(); boite.closeAllConnections(); });
 
 test('prévient de lui-même : pas de sauvegarde, pas de copie ailleurs', async () => { await attend(() => recues.join().includes('Aucune sauvegarde') && recues.join().includes('ne quittent pas ce serveur'), 'alerte de sauvegarde'); });

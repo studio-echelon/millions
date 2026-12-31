@@ -64,7 +64,7 @@ Le jeton passe du serveur à Claude sans s'afficher :
 claude mcp add --scope user --transport http hosta https://console.DOMAINE/mcp --header "Authorization: Bearer $(ssh SERVEUR 'sed -n s/^HOSTA_MCP_JETON=//p /opt/hosta/.env')"
 ```
 
-Les outils apparaissent à la prochaine session de Claude Code. L'accès lit toutes les données et ne modifie rien.
+Les outils apparaissent à la prochaine session de Claude Code. L'accès lit toutes les données et ne modifie rien. Au début de chaque discussion sur ce serveur, appelle `bilan` et dis d'abord ce qui est urgent, avec le remède ; avant d'écrire du code ou du SQL, appelle `plan_de_la_base`.
 
 ### 6. Donner la main
 
@@ -76,7 +76,7 @@ ssh SERVEUR "grep ^HOSTA_MOT_DE_PASSE= /opt/hosta/.env"
 
 Studio, le tableau de bord de Supabase, est sur `https://studio.DOMAINE`. Ses accès sont dans le même fichier, lignes `DASHBOARD_`, à lire de la même façon.
 
-Dis aussi ce qui reste : les courriels (lignes `SMTP_` du `.env`, sinon pas de mot de passe oublié) et la copie des sauvegardes ailleurs (`hosta/outils/copie-externe.sh`).
+Dis aussi ce qui reste : les alertes hors de la console (`HOSTA_ALERTE_URL` du `.env`, webhook Discord, Slack ou ntfy : la personne colle l'adresse elle-même), les courriels (lignes `SMTP_` du `.env`, sinon pas de mot de passe oublié) et la copie des sauvegardes ailleurs (`hosta/outils/copie-externe.sh`).
 
 ## Transférer un projet Supabase
 

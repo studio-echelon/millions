@@ -13,6 +13,6 @@ L'installateur télécharge ces logiciels depuis leurs sources officielles, sans
   Envoy, Caddy, imgproxy                                          Apache-2.0
 
 Inclus dans la console :
-  Polices Gabarito, Figtree et Geist Mono                         OFL-1.1 (console/public/polices)
+  Polices Inter Tight, Playfair Display, Geist Mono                    OFL-1.1 (console/public/polices)
   Icônes Lucide                                                   ISC, Copyright Lucide Contributors
   node-postgres, SDK MCP officiel, Zod (installés par npm)       MIT

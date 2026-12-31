@@ -33,21 +33,21 @@ grant select, update (lu_jusqua), delete on public.participants to authenticated
 grant select, insert (conversation, texte), delete on public.messages_prives to authenticated;
 grant all on public.conversations, public.participants, public.messages_prives to service_role;
 
--- À part, hors de l'API : dit seulement si la personne connectée est membre.
+-- À part, hors de l'API : la liste des conversations de la personne connectée, calculée une fois par requête.
 create schema if not exists prive;
 revoke all on schema prive from public;
 grant usage on schema prive to authenticated, service_role;
-create function prive.est_membre(conv uuid) returns boolean language sql stable security definer set search_path = '' as
-$$ select exists (select from public.participants p where p.conversation = conv and p.membre = (select auth.uid())) $$;
-revoke all on function prive.est_membre(uuid) from public;
-grant execute on function prive.est_membre(uuid) to authenticated, service_role;
+create function prive.mes_conversations() returns setof uuid language sql stable security definer set search_path = '' as
+$$ select p.conversation from public.participants p where p.membre = (select auth.uid()) $$;
+revoke all on function prive.mes_conversations() from public;
+grant execute on function prive.mes_conversations() to authenticated, service_role;
 
-create policy "voir ses conversations" on public.conversations for select to authenticated using ((select prive.est_membre(id)));
-create policy "voir les membres de ses conversations" on public.participants for select to authenticated using ((select prive.est_membre(conversation)));
+create policy "voir ses conversations" on public.conversations for select to authenticated using (id = any (array(select prive.mes_conversations())));
+create policy "voir les membres de ses conversations" on public.participants for select to authenticated using (conversation = any (array(select prive.mes_conversations())));
 create policy "marquer comme lu" on public.participants for update to authenticated using (membre = (select auth.uid())) with check (membre = (select auth.uid()));
 create policy "quitter" on public.participants for delete to authenticated using (membre = (select auth.uid()));
-create policy "lire ses messages" on public.messages_prives for select to authenticated using ((select prive.est_membre(conversation)));
-create policy "écrire dans ses conversations" on public.messages_prives for insert to authenticated with check (auteur = (select auth.uid()) and (select prive.est_membre(conversation)));
+create policy "lire ses messages" on public.messages_prives for select to authenticated using (conversation = any (array(select prive.mes_conversations())));
+create policy "écrire dans ses conversations" on public.messages_prives for insert to authenticated with check (auteur = (select auth.uid()) and conversation = any (array(select prive.mes_conversations())));
 create policy "effacer les siens" on public.messages_prives for delete to authenticated using (auteur = (select auth.uid()));
 
 create function public.ouvrir_conversation(membres uuid[], titre text default null) returns uuid language plpgsql security definer set search_path = '' as $$

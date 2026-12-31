@@ -1,10 +1,10 @@
 ![Hosta : votre Supabase, sur votre serveur, pour moins de 30 € par mois](docs/banniere.svg)
 
-Hosta installe les briques libres de Supabase (base PostgreSQL, comptes, API, temps réel, fichiers, fonctions), les met derrière HTTPS, les sauvegarde chaque nuit et ajoute sa propre console en français. La bibliothèque `@supabase/supabase-js` marche sans changement : dans vos sites, seules l'adresse et la clé changent.
+Hosta installe les briques libres de Supabase (base PostgreSQL, comptes, API, temps réel, fichiers, fonctions), les met derrière HTTPS, les sauvegarde toutes les heures, les surveille et ajoute sa propre console en français. La bibliothèque `@supabase/supabase-js` marche sans changement : dans vos sites, seules l'adresse et la clé changent.
 
 ![La console en mouvement](docs/console.gif)
 
-Chaque service est un personnage. S'il tombe en panne, il s'endort.
+Chaque feuille est un service. S'il tombe en panne, sa feuille se fane.
 
 ![Deux services en panne](docs/panne.png)
 
@@ -104,6 +104,8 @@ Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, 
 
 ## Brancher Claude (MCP)
 
+![La page Branchement](docs/claude.png)
+
 Hosta contient un serveur MCP. Claude peut alors répondre à « combien de comptes ce mois-ci ? » en regardant lui-même dans la base. Dans la console, page Branchement, copiez la commande :
 
 ```sh
@@ -112,6 +114,8 @@ claude mcp add --transport http hosta https://console.exemple.fr/mcp --header "A
 
 | Outil | Ce qu'il fait |
 |---|---|
+| `bilan` | À lire en premier : pannes, failles d'accès, sauvegardes, disque, lenteurs, inscriptions suspectes, ce qui est arrivé et ce qui a grossi. Chaque problème vient avec son remède |
+| `plan_de_la_base` | Tables, colonnes, règles, fonctions et déclencheurs, en une fois |
 | `etat_du_serveur` | Services, mémoire, disque, dernière sauvegarde |
 | `lister_tables`, `decrire_table` | Tables, colonnes, index, règles d'accès |
 | `lire_sql` | Une requête en lecture seule, 200 lignes au plus |
@@ -123,6 +127,30 @@ claude mcp add --transport http hosta https://console.exemple.fr/mcp --header "A
 - Pour autoriser l'écriture : `HOSTA_MCP_ECRITURE=1` dans `.env`. Pour tout couper : `HOSTA_MCP_JETON=` vide. Puis `sh run.sh recreate console sauvegarde`.
 - La lecture passe par un utilisateur PostgreSQL à part, `hosta_lecture`, qui n'a aucun droit d'écriture ni sur les fichiers du serveur.
 - L'accès marche avec les logiciels qui savent envoyer un jeton, comme Claude Code. Les connecteurs de claude.ai demandent une connexion OAuth, que Hosta n'a pas.
+
+L'assistant est prié de lire `bilan` au début de chaque discussion. Il ne regarde rien quand il est fermé : pour être prévenu quand même, réglez les alertes ci-dessous.
+
+## Être prévenu avant les autres
+
+Toutes les 30 secondes, la console vérifie les services, le disque, la mémoire et les requêtes bloquées ; toutes les 10 minutes, les accès et les index. Elle prévient quand un problème apparaît et quand il est réglé, une seule fois chacun. Dans `.env` :
+
+| Ligne | Effet |
+|---|---|
+| `HOSTA_ALERTE_URL` | Adresse d'un webhook Discord ou Slack, ou d'un sujet [ntfy](https://ntfy.sh) pour le téléphone |
+| `HOSTA_BATTEMENT_URL` | Adresse appelée à chaque passage, par exemple chez healthchecks.io. Si le serveur entier meurt, c'est ce service qui vous prévient |
+| `HOSTA_SAUVEGARDE_HEURES` | Heures entre deux sauvegardes, 1 par défaut. On garde les 24 dernières, puis une par jour pendant 7 jours |
+
+Puis `sh run.sh recreate console sauvegarde`.
+
+## Modèles prêts
+
+Dans la console, Tables puis Modèles. Les règles d'accès, les index et les limites sont compris.
+
+| Modèle | Ce qu'il protège |
+|---|---|
+| Commentaires | On écrit seulement sous son nom, 10 par minute au plus, et vous pouvez en masquer |
+| Messages privés | Seuls les membres lisent. On ouvre une conversation avec `rpc('ouvrir_conversation', { membres })` |
+| Abonnements | Chacun voit le sien. Seul votre serveur le change, avec `rpc('noter_paiement', …)`. Dans vos règles : `est_abonne()` |
 
 ## Vérifier la charge
 
@@ -142,10 +170,11 @@ node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/mod
 
 ## Ce que Hosta ne fait pas
 
-- Revenir à la minute près : on revient à la dernière sauvegarde, donc jusqu'à un jour en arrière.
+- Revenir à la minute près : on revient à la dernière sauvegarde, donc jusqu'à une heure en arrière.
 - Tenir debout si le serveur tombe : il n'y en a qu'un.
 - Plusieurs projets : une installation, un projet.
-- Les sauvegardes quotidiennes contiennent la base. Les fichiers envoyés partent avec `copie-externe.sh`.
+- Encaisser les paiements : le modèle Abonnements garde qui a payé quoi, mais il faut relier Stripe ou un autre par une petite fonction.
+- Les sauvegardes contiennent la base. Les fichiers envoyés partent avec `copie-externe.sh`.
 
 ## Essais
 

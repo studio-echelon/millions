@@ -1,4 +1,4 @@
-import { perso, cles } from './persos.js';
+import { plante, marque, SERVICES } from './feuilles.js';
 
 /* ---------- petits outils ---------- */
 const $ = (s, d = document) => d.querySelector(s);
@@ -18,6 +18,8 @@ function ic(nom) {
   const N = 'http://www.w3.org/2000/svg'; const s = document.createElementNS(N, 'svg'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
   const u = document.createElementNS(N, 'use'); u.setAttribute('href', `/icones.svg#${nom}`); s.append(u); return s;
 }
+/** « Tout *roule* » : le mot entre étoiles passe en italique. */
+const bel = (t) => t.split('*').map((x, i) => (i % 2 ? h('em', null, x) : x));
 const bt = (texte, icone, onclick, classe = '', plus = {}) => h('button', { type: 'button', class: `bt ${classe}`, onclick, ...plus }, icone && ic(icone), texte);
 const rond = (nom, icone, onclick, classe = 'gris') => h('button', { type: 'button', class: `bt rond ${classe}`, 'aria-label': nom, title: nom, onclick }, ic(icone));
 const nb = (n, d = 0) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
@@ -81,7 +83,7 @@ function va() {
   let main = $('main');
   if (!main) {
     main = h('main');
-    $('#app').replaceChildren(h('div', { class: 'cadre' }, h('nav', { 'aria-label': 'Pages' }, h('div', { class: 'logo' }, h('img', { src: '/marque.svg', alt: '' }), 'Hosta'),
+    $('#app').replaceChildren(h('div', { class: 'cadre' }, h('nav', { 'aria-label': 'Pages' }, h('div', { class: 'logo' }, marque(), 'Hosta'),
       PAGES.map(([c, nom, i]) => h('a', { href: `#/${c}`, 'data-p': c, 'aria-label': nom, title: nom }, ic(i), h('span', null, nom))),
       h('button', { type: 'button', class: 'bas', onclick: essaie(async () => { await api('POST', 'sortie'); entree(); }) }, ic('log-out'), 'Sortir')), main));
   }
@@ -98,44 +100,44 @@ function entree() {
   clearInterval(tic); tour++;
   const err = h('p', { class: 'erreur', hidden: true, role: 'alert' });
   $('#app').replaceChildren(h('div', { class: 'entree' },
-    h('div', { class: 'scene' }, h('div', { class: 'phrase' }, 'Chez vous, pas chez eux'), h('div', { class: 'bande' }, cles.map((c) => h('div', { class: 'perso' }, perso(c))))),
-    h('form', { onsubmit: async (e) => { e.preventDefault(); try { await api('POST', 'entree', { motDePasse: new FormData(e.target).get('m') }); $('#app').replaceChildren(); va(); } catch (x) { err.textContent = x.message; err.hidden = false; if (!calme.matches) $('.entree .bande').animate([0, -8, 8, -5, 5, 0].map((d) => ({ transform: `translateX(${d}px)` })), { duration: 360 }); } } },
-      h('h1', null, 'Entrer'), h('input', { class: 'champ', type: 'password', name: 'm', placeholder: 'Mot de passe', 'aria-label': 'Mot de passe', autocomplete: 'current-password', required: true, autofocus: true }), err, h('button', { class: 'bt noir' }, 'Ouvrir la console'))));
+    h('form', { onsubmit: async (e) => { e.preventDefault(); try { await api('POST', 'entree', { motDePasse: new FormData(e.target).get('m') }); $('#app').replaceChildren(); va(); } catch (x) { err.textContent = x.message; err.hidden = false; if (!calme.matches) $('.entree .champ').animate([0, -8, 8, -5, 5, 0].map((d) => ({ transform: `translateX(${d}px)` })), { duration: 360 }); } } },
+      plante(), h('h1', null, bel('Chez vous, *pas chez eux*')), h('p', null, 'Votre base, vos comptes et vos fichiers, sur votre serveur'), h('input', { class: 'champ', type: 'password', name: 'm', placeholder: 'Mot de passe', 'aria-label': 'Mot de passe', autocomplete: 'current-password', required: true, autofocus: true }), err, h('button', { class: 'bt noir' }, 'Ouvrir la console'))));
 }
 
 /* ---------- veille ---------- */
-const GRAVITE = { urgent: ['ban', 'u'], attention: ['eye', 'a'], conseil: ['check', ''] };
+const GRAVITE = { urgent: ['triangle-alert', 'u'], attention: ['eye', 'a'], conseil: ['check', ''] };
 function veille(v) {
   const l = v.problemes; const forts = l.filter((x) => x.gravite !== 'conseil').length;
   return h('section', { class: 'bloc veille' }, h('h2', null, l.length ? (forts ? `${forts} chose${forts > 1 ? 's' : ''} à régler` : `${l.length} conseil${l.length > 1 ? 's' : ''}`) : 'Rien à signaler'),
     h('p', { class: 'note' }, v.examine ? `Dernier passage ${depuis(new Date(v.examine))}. ${!v.alerte ? 'Personne n’est prévenu hors d’ici : ajoutez HOSTA_ALERTE_URL dans le .env' : v.alerte.ok ? 'Les alertes partent aussi dehors' : 'La dernière alerte n’est pas partie : vérifiez HOSTA_ALERTE_URL'}` : 'Premier passage dans quelques secondes'),
-    l.map((x) => h('details', { class: `ligne ${GRAVITE[x.gravite][1]}`, 'data-cle': x.cle, open: ouvertes.has(x.cle), ontoggle: (e) => { e.target.open ? ouvertes.add(x.cle) : ouvertes.delete(x.cle); } }, h('summary', null, h('span', { class: 'type' }, ic(GRAVITE[x.gravite][0])), h('b', null, x.titre), h('small', null, depuis(x.depuis))), h('p', null, x.detail), h('code', null, x.remede))),
-    v.journal.length > 0 && h('div', { class: 'journal' }, h('h3', null, 'Dernièrement'), v.journal.map((x) => h('div', null, h('small', null, quand(x.quand)), h('span', null, `${x.quoi === 'réglé' ? 'Réglé : ' : ''}${x.titre}`)))));
+    l.map((x) => h('details', { class: `ligne ${GRAVITE[x.gravite][1]}`, 'data-cle': x.cle, open: ouvertes.has(x.cle), ontoggle: (e) => { e.target.open ? ouvertes.add(x.cle) : ouvertes.delete(x.cle); } }, h('summary', null, h('span', { class: 'type' }, ic(GRAVITE[x.gravite][0])), h('b', null, courbe(x.titre)), h('small', null, depuis(x.depuis))), h('p', null, courbe(x.detail)), h('code', null, x.remede))),
+    v.journal.length > 0 && h('div', { class: 'journal' }, h('h3', null, 'Dernièrement'), v.journal.map((x) => h('div', null, h('small', null, quand(x.quand)), h('span', null, `${x.quoi === 'réglé' ? 'Réglé : ' : ''}${courbe(x.titre)}`)))));
 }
-const ouvertes = new Set();
+const ouvertes = new Set(); const courbe = (t) => t.replaceAll("'", '’');
 
 /* ---------- vue d'ensemble ---------- */
 async function vue(pose, _, ici) {
   let avant = null; // valeurs déjà affichées : au rafraîchissement, seuls les nombres qui changent bougent
   const dessine = async () => {
     const e = await api('GET', 'etat'); if (!ici()) return;
-    const bas = e.services.filter((s) => !s.ok); const [ent, dec] = e.cout.toFixed(2).split('.'); const a = avant || { sc: {} }; const v2 = { sc: {} };
-    const phrase = bas.length > 1 ? `${bas.length} services en panne` : bas.length ? `${bas[0].nom} en panne` : e.alertes.length ? 'À surveiller' : 'Tout roule';
-    const sous = bas.length ? `${bas.map((s) => s.nom).join(', ')} ne ${bas.length > 1 ? 'répondent' : 'répond'} plus. Sur le serveur : sh run.sh restart` : e.alertes.length ? `${e.alertes.join('. ')}.` : `Les ${e.services.length} services répondent`;
+    const bas = e.services.filter((s) => !s.ok); const [ent, dec] = e.cout.toFixed(2).split('.'); const a = avant || {}; const v2 = {};
+    const phrase = bas.length > 1 ? `${bas.length} services *en panne*` : bas.length ? `${bas[0].nom} *en panne*` : e.alertes.length || e.veille.problemes.some((x) => x.gravite === 'urgent') ? 'À *surveiller*' : 'Tout *roule*';
+    const forts = e.veille.problemes.filter((x) => x.gravite !== 'conseil').length;
+    const sous = bas.length ? `${bas.map((s) => s.nom).join(', ')} ne ${bas.length > 1 ? 'répondent' : 'répond'} plus. Sur le serveur : sh run.sh restart` : e.alertes.length ? `${e.alertes.join('. ')}.` : `Les ${e.services.length} services répondent${forts ? `. ${forts} chose${forts > 1 ? 's' : ''} à régler plus bas` : ''}`;
     const glisse = (i, nom, x) => { v2[nom] = x; i.style.transform = `translateX(${(x - 1) * 100}%)`; if (!calme.matches && a[nom] !== x) i.animate([{ transform: `translateX(${((a[nom] ?? 0) - 1) * 100}%)` }, { transform: `translateX(${(x - 1) * 100}%)` }], { duration: 900, easing: 'cubic-bezier(.22,1,.36,1)' }); };
     const n1 = (nom, x, d = 0) => { v2[nom] = x; return compte(h('span', { class: 'n' }), x, (y) => nb(y, d), a[nom] ?? 0); };
-    const m = (nom, part, texte) => h('div', { class: 'mesure' }, h('b', null, nom), (() => { const i = h('i'); const x = Math.max(0.03, Math.min(1, part)); glisse(i, nom, x); i.style.background = part > 0.85 ? 'var(--orange)' : ''; return h('div', { class: 'jauge' }, i); })(), h('span', null, texte));
+    const m = (nom, part, texte) => h('div', { class: 'mesure' }, h('b', null, nom), (() => { const i = h('i'); const x = Math.max(0.03, Math.min(1, part)); glisse(i, nom, x); i.style.background = part > 0.85 ? '#c9291b' : ''; return h('div', { class: 'jauge' }, i); })(), h('span', null, texte));
     const surGo = (x) => `${poids(x.utilise)[0]} sur ${poidsT(x.total)}`;
     const g = (v, unite, nom) => h('div', null, h('div', { class: 'chiffre' }, v, unite && h('small', null, unite)), h('span', null, nom));
     const barre = h('i'); glisse(barre, 'Coût', Math.min(1, e.cout / e.budget));
     pose(h('div', { class: 'vue' },
-      h('section', { class: 'scene' }, h('span', { class: 'puce' }, location.hostname), h('h1', { class: 'phrase' }, phrase), h('p', { class: 'sous' }, sous),
-        h('div', { class: 'bande' }, e.services.map((s) => { v2.sc[s.cle] = s.ok; return h('div', { class: `perso${s.ok ? '' : ' dort'}${avant && a.sc[s.cle] !== s.ok ? ' change' : ''}` }, perso(s.cle, s.ok), s.nom); }))),
-      h('section', { class: 'cout' }, h('h2', null, 'Coût du mois'), e.cout ? [h('div', { class: 'chiffre' }, n1('prix', Number(ent)), h('sup', null, `,${dec} €`)), h('div', { class: 'jauge' }, barre), h('p', null, `sur ${nb(e.budget, 2)} € de budget`)] : h('p', null, 'Indiquez HOSTA_COUT_MENSUEL dans le fichier .env')),
-      h('section', { class: 'quatre' }, g(e.comptes == null ? '–' : n1('comptes', e.comptes), '', 'Comptes'), g(e.base ? n1('tables', e.base.tables) : '–', '', 'Tables'), g(...poids(e.base?.taille), 'Dans la base'), g(e.base ? nb(e.base.connexions) : '–', e.base ? `/ ${e.base.connexions_max}` : '', 'Connexions')),
+      h('section', { class: 'scene' }, h('div', null, h('p', { class: 'hote' }, location.hostname), h('h1', { class: 'phrase' }, bel(phrase)), h('p', { class: 'sous' }, sous),
+        h('div', { class: 'services' }, e.services.map((s) => h('span', { class: `service${s.ok ? '' : ' dort'}` }, ic(SERVICES[s.cle]), s.nom, !s.ok && ' en panne')))), plante(Object.fromEntries(e.services.map((s) => [s.cle, s.ok])))),
+      h('section', { class: 'bloc quatre' }, g(e.comptes == null ? '–' : n1('comptes', e.comptes), '', 'Comptes'), g(e.base ? n1('tables', e.base.tables) : '–', '', 'Tables'), g(...poids(e.base?.taille), 'Dans la base'), g(e.base ? nb(e.base.connexions) : '–', e.base ? `/ ${e.base.connexions_max}` : '', 'Connexions')),
+      veille(e.veille), h('div', { class: 'cote' },
+      h('section', { class: 'bloc cout' }, h('h2', null, 'Coût du mois'), e.cout ? [h('div', { class: 'chiffre' }, n1('prix', Number(ent)), h('sup', null, `,${dec} €`)), h('div', { class: 'jauge' }, barre), h('p', null, `sur ${nb(e.budget, 2)} € de budget`)] : h('p', null, 'Indiquez HOSTA_COUT_MENSUEL dans le fichier .env')),
       h('section', { class: 'bloc charge' }, h('h2', null, 'Charge du serveur'), m('Mémoire', e.memoire.utilise / e.memoire.total, surGo(e.memoire)), m('Processeur', e.processeur.part, `${nb(e.processeur.part * 100)} % de ${e.processeur.coeurs} cœurs`), e.disque && m('Disque', e.disque.utilise / e.disque.total, surGo(e.disque))),
-      h('section', { class: 'sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), bt('Sauvegarder', 'archive', sauver)),
-      veille(e.veille)));
+      h('section', { class: 'bloc sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), bt('Sauvegarder', 'archive', sauver)))));
     avant = v2;
   };
   await dessine(); tic = setInterval(() => dessine().catch(() => {}), 10000);
@@ -161,7 +163,7 @@ async function pageTables(pose, [schema, nom]) {
   }), 'gris');
   if (!t.length) { pose(tete('Tables', modele, creer), h('div', { class: 'bloc' }, vide('Pas encore de table', 'Créez la première, ou venez avec les vôtres, page Transfert'))); return; }
   const active = t.find((x) => x.schema === schema && x.nom === nom) || t[0];
-  const zone = h('div', { class: 'bloc feuille' });
+  const zone = h('div', { class: 'bloc feuille-table' });
   const menu = h('div', { class: 'bloc menu' }, t.map((x) => h('button', { type: 'button', 'aria-current': x === active ? 'true' : null, onclick: () => { location.hash = `#/tables/${u(x.schema)}/${u(x.nom)}`; } }, h('span', null, x.schema === 'public' ? x.nom : `${x.schema}.${x.nom}`), h('small', null, poidsT(x.taille)))));
   pose(tete('Tables', modele, creer), h('div', { class: 'deux' }, menu, zone));
   await grille(zone, active);
@@ -222,32 +224,32 @@ async function requetes(pose) {
     sessionStorage.sql = texte.value; lancer.disabled = true;
     try {
       const r = await api('POST', 'requete', { sql: texte.value, ecriture: ecrit.checked });
-      zone.replaceChildren(h('div', { class: 'bloc feuille' }, r.colonnes.length
+      zone.replaceChildren(h('div', { class: 'bloc feuille-table' }, r.colonnes.length
         ? [h('div', { class: 'defile', tabindex: '0' }, h('table', null, h('thead', null, h('tr', null, r.colonnes.map((c) => h('th', null, h('span', null, c))))), h('tbody', null, r.lignes.map((l) => h('tr', null, l.map((v) => h('td', { class: v === null ? 'nul' : '' }, v === null ? 'null' : v.slice(0, 200)))))))), h('div', { class: 'pied' }, `${nb(r.total)} ligne${r.total > 1 ? 's' : ''} en ${r.ms} ms${r.total > r.lignes.length ? `, les ${r.lignes.length} premières sont affichées` : ''}`)]
         : h('div', { class: 'pied' }, ic('check'), `${r.commande || 'Fait'}${r.touchees != null ? `, ${nb(r.touchees)} ligne${r.touchees > 1 ? 's' : ''}` : ''} en ${r.ms} ms`)));
     } catch (e) {
       if (e.muet) return; zone.replaceChildren(h('div', { class: 'erreur', role: 'alert' }, e.message));
       if (e.position) { texte.focus(); texte.setSelectionRange(e.position - 1, e.position + 5); }
     } finally { lancer.disabled = false; }
-  });
+  }, 'noir');
   texte.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); lancer.click(); } });
   pose(tete('Requêtes'), h('div', { class: 'console' }, texte, h('div', { class: 'barre' }, h('label', { class: 'bascule' }, ecrit, 'Autoriser l’écriture'), lancer)), zone);
   texte.focus();
 }
 
 /* ---------- comptes ---------- */
-const figure = (id) => { const s = perso(cles[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 6]); s.setAttribute('class', 'tete-perso'); return s; };
+const figure = (courriel) => h('span', { class: 'initiale', 'aria-hidden': 'true' }, courriel?.[0] || '?');
 async function comptes(pose, _, ici) {
   const s = { page: 0, texte: '' };
   const cherche = h('input', { class: 'champ', type: 'search', placeholder: 'Chercher un courriel', 'aria-label': 'Chercher un courriel' });
-  const forme = h('form', { onsubmit: (e) => { e.preventDefault(); s.texte = cherche.value; s.page = 0; essaie(charge)(); } }, cherche); cherche.style.background = '#fff';
+  const forme = h('form', { onsubmit: (e) => { e.preventDefault(); s.texte = cherche.value; s.page = 0; essaie(charge)(); } }, cherche); 
   const ajout = bt('Nouveau compte', 'plus', () => fenetre('Nouveau compte', [champ('courriel', 'Courriel', { type: 'email', required: true }), champ('motDePasse', 'Mot de passe', { type: 'password', required: true, minlength: '8', autocomplete: 'new-password' })], { valider: 'Créer', action: async (f) => { await api('POST', 'comptes', Object.fromEntries(f)); dire('Compte créé'); await charge(); } }), 'noir');
   const zone = h('div', { class: 'bloc liste' }); let pose1 = false;
   async function charge() {
     const r = await api('GET', `comptes?${new URLSearchParams(s)}`); if (!ici()) return;
     if (!pose1) { pose(tete('Comptes', forme, ajout), zone); pose1 = true; }
     const max = Math.ceil(r.total / 50) - 1;
-    zone.replaceChildren(...(r.comptes.length ? r.comptes.map((c) => h('div', { class: 'ligne' }, figure(c.id), h('div', { class: 'qui' }, h('b', null, c.courriel), h('small', null, c.vu ? `Vu ${depuis(c.vu)}` : 'Jamais connecté')),
+    zone.replaceChildren(...(r.comptes.length ? r.comptes.map((c) => h('div', { class: 'ligne' }, figure(c.courriel), h('div', { class: 'qui' }, h('b', null, c.courriel), h('small', null, c.vu ? `Vu ${depuis(c.vu)}` : 'Jamais connecté')),
       c.bloque ? h('span', { class: 'puce non' }, 'Bloqué') : !c.confirme && h('span', { class: 'puce' }, 'À confirmer'), h('span', { class: 'puce' }, `Créé le ${new Date(c.cree).toLocaleDateString('fr-FR')}`),
       rond(c.bloque ? 'Débloquer' : 'Bloquer', c.bloque ? 'check' : 'ban', () => (c.bloque ? essaie(async () => { await api('PATCH', `comptes/${c.id}`, { bloque: false }); await charge(); })() : confirme(`Bloquer ${c.courriel} ?`, 'Cette personne ne pourra plus se connecter. Vous pourrez la débloquer.', 'Bloquer', async () => { await api('PATCH', `comptes/${c.id}`, { bloque: true }); await charge(); }))),
       rond('Supprimer', 'trash-2', () => confirme(`Supprimer ${c.courriel} ?`, 'Le compte est effacé pour de bon, sans retour possible.', 'Supprimer', async () => { await api('DELETE', `comptes/${c.id}`); dire('Compte supprimé'); await charge(); })))) : [vide(s.texte ? 'Personne à ce nom' : 'Aucun compte', s.texte ? 'Vérifiez l’orthographe du courriel' : 'Ils apparaissent ici dès la première inscription')]),
@@ -285,13 +287,13 @@ async function sauvegardes(pose, _, ici) {
     const r = await api('GET', 'sauvegardes'); if (!ici()) return;
     go.disabled = r.enCours; if (avant && !r.enCours && !r.erreur) dire('Sauvegarde terminée'); avant = r.enCours;
     zone.replaceChildren(...[r.erreur && h('div', { class: 'erreur' }, r.erreur), h('div', { class: 'bloc liste' }, r.enCours && h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic('refresh-cw')), h('div', { class: 'qui' }, h('b', null, 'Sauvegarde en cours'), h('small', null, 'Vous pouvez quitter cette page'))),
-      r.liste.map((s) => h('div', { class: 'ligne' }, h('span', { class: 'type' }, ic('archive')), h('div', { class: 'qui' }, h('b', null, quand(s.date)), h('small', null, `${poidsT(s.taille)}, ${depuis(s.date)}`)), h('a', { class: 'bt rond gris', href: `/api/sauvegardes/${u(s.nom)}`, download: s.nom, 'aria-label': 'Télécharger', title: 'Télécharger' }, ic('download')))), !r.liste.length && !r.enCours && vide('Aucune sauvegarde', 'La première part cette nuit, ou tout de suite avec le bouton'))].filter(Boolean));
+      r.liste.map((s) => h('div', { class: 'ligne' }, h('span', { class: 'type' }, ic('archive')), h('div', { class: 'qui' }, h('b', null, quand(s.date)), h('small', null, `${poidsT(s.taille)}, ${depuis(s.date)}`)), h('a', { class: 'bt rond gris', href: `/api/sauvegardes/${u(s.nom)}`, download: s.nom, 'aria-label': 'Télécharger', title: 'Télécharger' }, ic('download')))), !r.liste.length && !r.enCours && vide('Aucune sauvegarde', 'La première part dans quelques minutes, ou tout de suite avec le bouton'))].filter(Boolean));
   }
   await charge(); pose(tete('Sauvegardes', go), zone); tic = setInterval(() => charge().catch(() => {}), 4000);
 }
 
 /* ---------- transfert ---------- */
-const PAS = [['sauvegarde', 'base', 'Sauvegarde'], ['structure', 'api', 'Structure'], ['donnees', 'comptes', 'Données'], ['fichiers', 'fichiers', 'Fichiers']];
+const PAS = [['sauvegarde', 'Sauvegarde'], ['structure', 'Structure'], ['donnees', 'Données'], ['fichiers', 'Fichiers']];
 async function transfert(pose, _, ici) {
   let montre = '';
   const formulaire = () => {
@@ -304,8 +306,8 @@ async function transfert(pose, _, ici) {
   };
   const avance = (e) => {
     const ou = e.etape === 'ok' ? 3 : e.etape === 'finition' ? 2 : Math.max(0, PAS.findIndex((x) => x[0] === e.etape)); const f = e.fichiers; const [fait, total] = ou === 3 ? [f?.fait || 0, f?.total || 0] : [e.fait || 0, e.total || 0];
-    return h('section', { class: 'scene' }, h('h1', { class: 'phrase' }, 'Ça arrive'), h('p', { class: 'sous', role: 'status' }, ou === 2 && e.message ? `Table ${fait + 1} sur ${total} : ${e.message}` : ou === 3 ? `${nb(fait)} fichiers sur ${nb(total)}` : ['Votre base Hosta est sauvegardée d’abord', 'Tables, règles et fonctions', 'On vérifie les compteurs'][ou]),
-      h('div', { class: 'bande pas' }, PAS.map(([, c, nom], i) => h('div', { class: `perso${i > ou ? ' dort' : i === ou ? ' marche' : ''}` }, perso(c, i <= ou), nom))), h('p', { class: 'sous' }, 'Vous pouvez quitter cette page. Supabase est seulement lu, rien n’y change'));
+    return h('section', { class: 'scene seul' }, plante(), h('h1', { class: 'phrase' }, bel('Ça *arrive*')), h('p', { class: 'sous', role: 'status' }, ou === 2 && e.message ? `Table ${fait + 1} sur ${total} : ${e.message}` : ou === 3 ? `${nb(fait)} fichiers sur ${nb(total)}` : ['Votre base Hosta est sauvegardée d’abord', 'Tables, règles et fonctions', 'On vérifie les compteurs'][ou]),
+      h('div', { class: 'pas' }, PAS.map(([, nom], i) => h('div', { class: i > ou ? 'dort' : i === ou ? 'marche' : '' }, nom))), h('p', { class: 'sous' }, 'Vous pouvez quitter cette page. Supabase est seulement lu, rien n’y change'));
   };
   const bilan = (e) => {
     const lues = e.tables.reduce((a, t) => a + t.lues, 0); const soucis = e.tables.filter((t) => t.absentes || t.note); const f = e.fichiers || {}; const mauvais = e.etape === 'erreur';
@@ -318,7 +320,7 @@ async function transfert(pose, _, ici) {
   async function charge() {
     const e = await api('GET', 'transfert'); if (!ici()) return; const cle = e.enCours ? JSON.stringify(e) : `fini${e.etape}`; if (cle === montre) return; const neuf = !montre.startsWith('{') || !e.enCours; montre = cle;
     if (e.enCours) { const s = avance(e); if (!neuf) { $('.scene .sous').textContent = s.querySelector('.sous').textContent; if ($('.pas')?.innerText !== s.querySelector('.pas').innerText || $('.marche')?.textContent !== s.querySelector('.marche').textContent) $('.pas').replaceWith(s.querySelector('.pas')); return; } pose(tete('Transfert'), s); return; }
-    pose(tete('Transfert'), e.etape && h('div', { class: 'pile bilan' }, bilan(e)), h('div', { class: 'etapes' }, formulaire(), h('div', { class: 'pile' }, h('section', { class: 'arrive' }, h('h2', null, e.etape ? 'Encore une fois ?' : 'Venez avec tout'), h('p', null, e.etape ? 'Relancez quand vous voulez : seuls les ajouts et les changements arrivent, rien n’est doublé' : 'Tables, données, règles, fonctions SQL, comptes avec leurs mots de passe, et fichiers'), h('div', { class: 'bande' }, cles.map((c) => h('div', { class: 'perso' }, perso(c))))),
+    pose(tete('Transfert'), e.etape && h('div', { class: 'pile bilan' }, bilan(e)), h('div', { class: 'etapes' }, formulaire(), h('div', { class: 'pile' }, h('section', { class: 'arrive' }, h('h2', null, bel(e.etape ? 'Encore *une fois ?*' : 'Venez *avec tout*')), h('p', null, e.etape ? 'Relancez quand vous voulez : seuls les ajouts et les changements arrivent, rien n’est doublé' : 'Tables, données, règles, fonctions SQL, comptes avec leurs mots de passe, et fichiers'), plante()),
       h('section', { class: 'bloc' }, h('h2', null, 'Rien n’est supprimé'), h('p', null, 'Supabase est seulement lu. Ici, on ajoute et on met à jour. Une sauvegarde part avant de commencer'), h('h2', null, 'À refaire à la main'), h('p', null, 'Les Edge Functions, la connexion avec Google ou GitHub, les tâches planifiées et les secrets du Vault')))));
   }
   await charge(); tic = setInterval(() => charge().catch(() => {}), 1500);
@@ -339,11 +341,11 @@ const { data } = await hosta.from('ma_table').select()`;
   const secret = h('div', null, bt('Afficher la clé', 'eye', essaie(async () => { const r = await api('POST', 'branchement'); secret.replaceChildren(cle(r.cleSecrete)); }), 'noir'));
   const adresseMcp = `${location.origin}/mcp`; const commande = (j) => `claude mcp add --transport http hosta ${adresseMcp} --header "Authorization: Bearer ${j}"`;
   const jeton = h('div', null, bt('Afficher la commande', 'eye', essaie(async () => { const r = await api('POST', 'branchement/mcp'); jeton.replaceChildren(cle(commande(r.jeton))); }), 'noir'));
-  const claude = h('section', { class: 'claude' }, h('div', null, h('h2', null, 'Parlez à votre base'), h('p', null, b.mcp ? `Branchez Claude, puis demandez-lui en français. ${b.mcpEcrit ? 'Il peut lire et modifier la base.' : 'Il peut lire, jamais modifier.'} La commande contient un jeton : gardez-la pour vous` : 'L’accès est coupé. Ajoutez HOSTA_MCP_JETON dans le fichier .env pour l’ouvrir'), b.mcp && jeton),
-    h('div', { class: 'bulles', 'aria-hidden': 'true' }, h('div', { class: 'bulle moi' }, 'Combien de comptes ce mois-ci ?'), h('div', { class: 'reponse' }, h('div', { class: 'perso' }, perso('base')), h('div', { class: 'bulle' }, 'Je regarde dans auth.users'))));
+  const claude = h('section', { class: 'claude' }, h('div', null, h('h2', null, bel('Votre IA sait tout, *avant vous*')), h('p', null, b.mcp ? `Branchez Claude : à chaque discussion, il lit d’abord le bilan du serveur et vous dit ce qui cloche, avec le remède. ${b.mcpEcrit ? 'Il peut lire et modifier la base.' : 'Il peut lire, jamais modifier.'} La commande contient un jeton : gardez-la pour vous` : 'L’accès est coupé. Ajoutez HOSTA_MCP_JETON dans le fichier .env pour l’ouvrir'), b.mcp && jeton),
+    h('div', { class: 'bulles', 'aria-hidden': 'true' }, h('div', { class: 'bulle moi' }, 'On en est où ?'), h('div', { class: 'reponse' }, marque(), h('div', { class: 'bulle' }, 'Tout tourne. Un point à régler : la table devis est ouverte à tout Internet. Je vous donne la correction ?'))));
   pose(tete('Branchement'), claude, h('div', { class: 'etapes' }, h('div', { class: 'pile' },
     h('section', { class: 'bloc' }, h('h2', null, 'Votre adresse'), h('p', null, 'À mettre à la place de l’ancienne adresse Supabase, partout dans vos sites'), cle(b.adresse), h('h2', null, 'Clé publique'), h('p', null, 'Elle peut aller dans le code de vos pages'), cle(b.clePublique)),
-    h('section', { class: 'bloc orange' }, h('h2', null, 'Clé secrète'), h('p', null, 'Elle ouvre tout, sans aucune règle. Gardez-la sur un serveur, jamais dans une page'), secret)),
+    h('section', { class: 'bloc' }, h('h2', null, 'Clé secrète'), h('p', null, 'Elle ouvre tout, sans aucune règle. Gardez-la sur un serveur, jamais dans une page'), secret)),
   h('div', { class: 'pile' }, b.studio && h('section', { class: 'bloc' }, h('h2', null, 'Studio'), h('p', null, 'Le tableau de bord de Supabase, sur votre serveur. Son nom et son mot de passe sont dans le fichier .env, lignes DASHBOARD_'), h('div', { class: 'boutons' }, h('a', { class: 'bt noir', href: b.studio, target: '_blank', rel: 'noopener' }, ic('table-2'), 'Ouvrir Studio'))), h('section', { class: 'bloc' }, h('h2', null, 'Dans votre code'), h('p', null, 'La bibliothèque reste la même : seules l’adresse et la clé changent'), h('pre', null, h('code', null, code)), h('div', { class: 'boutons' }, bt('Copier le code', 'copy', copie(code), 'gris'))))));
 }
 
