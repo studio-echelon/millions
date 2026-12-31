@@ -1,4 +1,4 @@
-# Surcouche Hosta, posée sur le docker-compose.yml officiel de Supabase.
+# Surcouche Millions, posée sur le docker-compose.yml officiel de Supabase.
 # Demande Docker Compose 2.24.4 ou plus récent (balises !reset et !override).
 services:
   # Studio s'allume avec COMPOSE_PROFILES=studio dans le .env (fait par l'installateur, sauf --sans-studio).
@@ -17,10 +17,10 @@ services:
 
   storage:
     environment:
-      FILE_SIZE_LIMIT: ${HOSTA_FICHIER_MAX:-209715200}
+      FILE_SIZE_LIMIT: ${MILLIONS_FICHIER_MAX:-209715200}
 
   caddy:
-    container_name: hosta-caddy
+    container_name: millions-caddy
     image: caddy:2-alpine
     restart: unless-stopped
     ports:
@@ -28,19 +28,19 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      HOSTA_API: ${HOSTA_API}
-      HOSTA_CONSOLE: ${HOSTA_CONSOLE}
+      MILLIONS_API: ${MILLIONS_API}
+      MILLIONS_CONSOLE: ${MILLIONS_CONSOLE}
     volumes:
-      - ./hosta/serveur/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./millions/serveur/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./sites:/etc/caddy/sites:ro
       - ./www:/srv:ro
       - caddy-data:/data
       - caddy-config:/config
 
   console:
-    container_name: hosta-console
-    build: ./hosta/console
-    image: hosta-console:local
+    container_name: millions-console
+    build: ./millions/console
+    image: millions-console:local
     restart: unless-stopped
     init: true
     read_only: true
@@ -53,20 +53,20 @@ services:
       timeout: 3s
       retries: 5
     environment:
-      HOSTA_MOT_DE_PASSE: ${HOSTA_MOT_DE_PASSE}
-      HOSTA_SECRET: ${HOSTA_SECRET}
-      HOSTA_ADRESSE_PUBLIQUE: ${SUPABASE_PUBLIC_URL}
-      HOSTA_STUDIO: ${HOSTA_STUDIO:-}
-      HOSTA_COUT_MENSUEL: ${HOSTA_COUT_MENSUEL:-0}
-      HOSTA_BUDGET_MENSUEL: ${HOSTA_BUDGET_MENSUEL:-30}
-      HOSTA_FICHIER_MAX: ${HOSTA_FICHIER_MAX:-209715200}
-      HOSTA_MCP_JETON: ${HOSTA_MCP_JETON:-}
-      HOSTA_TRANSFERT_SSL: ${HOSTA_TRANSFERT_SSL:-require}
-      HOSTA_MCP_ECRITURE: ${HOSTA_MCP_ECRITURE:-0}
-      HOSTA_SAUVEGARDE_HEURES: ${HOSTA_SAUVEGARDE_HEURES:-1}
-      HOSTA_ALERTE_URL: ${HOSTA_ALERTE_URL:-}
-      HOSTA_BATTEMENT_URL: ${HOSTA_BATTEMENT_URL:-}
-      HOSTA_GUICHET_URL: http://guichet:4001
+      MILLIONS_MOT_DE_PASSE: ${MILLIONS_MOT_DE_PASSE}
+      MILLIONS_SECRET: ${MILLIONS_SECRET}
+      MILLIONS_ADRESSE_PUBLIQUE: ${SUPABASE_PUBLIC_URL}
+      MILLIONS_STUDIO: ${MILLIONS_STUDIO:-}
+      MILLIONS_COUT_MENSUEL: ${MILLIONS_COUT_MENSUEL:-0}
+      MILLIONS_BUDGET_MENSUEL: ${MILLIONS_BUDGET_MENSUEL:-30}
+      MILLIONS_FICHIER_MAX: ${MILLIONS_FICHIER_MAX:-209715200}
+      MILLIONS_MCP_JETON: ${MILLIONS_MCP_JETON:-}
+      MILLIONS_TRANSFERT_SSL: ${MILLIONS_TRANSFERT_SSL:-require}
+      MILLIONS_MCP_ECRITURE: ${MILLIONS_MCP_ECRITURE:-0}
+      MILLIONS_SAUVEGARDE_HEURES: ${MILLIONS_SAUVEGARDE_HEURES:-1}
+      MILLIONS_ALERTE_URL: ${MILLIONS_ALERTE_URL:-}
+      MILLIONS_BATTEMENT_URL: ${MILLIONS_BATTEMENT_URL:-}
+      MILLIONS_GUICHET_URL: http://guichet:4001
       POSTGRES_HOST: ${POSTGRES_HOST}
       POSTGRES_PORT: ${POSTGRES_PORT}
       POSTGRES_DB: ${POSTGRES_DB}
@@ -83,8 +83,8 @@ services:
 
   # Regroupe les messages avant de les écrire, et reçoit les paiements annoncés par Stripe.
   guichet:
-    container_name: hosta-guichet
-    image: hosta-console:local
+    container_name: millions-guichet
+    image: millions-console:local
     pull_policy: never
     command: ["node", "guichet.mjs"]
     restart: unless-stopped
@@ -106,17 +106,17 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
       JWT_JWKS: ${JWT_JWKS:-}
-      HOSTA_GUICHET_PAR_SECONDE: ${HOSTA_GUICHET_PAR_SECONDE:-20}
+      MILLIONS_GUICHET_PAR_SECONDE: ${MILLIONS_GUICHET_PAR_SECONDE:-20}
       STRIPE_CLE_SECRETE: ${STRIPE_CLE_SECRETE:-}
       STRIPE_SECRET_WEBHOOK: ${STRIPE_SECRET_WEBHOOK:-}
-      HOSTA_PAIEMENT_PRIX: ${HOSTA_PAIEMENT_PRIX:-}
-      HOSTA_PAIEMENT_RETOUR: ${HOSTA_PAIEMENT_RETOUR:-}
+      MILLIONS_PAIEMENT_PRIX: ${MILLIONS_PAIEMENT_PRIX:-}
+      MILLIONS_PAIEMENT_RETOUR: ${MILLIONS_PAIEMENT_RETOUR:-}
     depends_on:
       db:
         condition: service_healthy
 
   sauvegarde:
-    container_name: hosta-sauvegarde
+    container_name: millions-sauvegarde
     image: supabase/postgres:17.6.1.136
     restart: unless-stopped
     init: true
@@ -128,15 +128,15 @@ services:
       PGDATABASE: ${POSTGRES_DB}
       PGUSER: supabase_admin
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      JETON: ${HOSTA_MCP_JETON:-}
-      TRANSFERT_SSL: ${HOSTA_TRANSFERT_SSL:-require}
-      GARDER: ${HOSTA_SAUVEGARDES_GARDEES:-7}
-      TOUTES: ${HOSTA_SAUVEGARDE_HEURES:-1}
-      TZ: ${HOSTA_FUSEAU:-Europe/Paris}
+      JETON: ${MILLIONS_MCP_JETON:-}
+      TRANSFERT_SSL: ${MILLIONS_TRANSFERT_SSL:-require}
+      GARDER: ${MILLIONS_SAUVEGARDES_GARDEES:-7}
+      TOUTES: ${MILLIONS_SAUVEGARDE_HEURES:-1}
+      TZ: ${MILLIONS_FUSEAU:-Europe/Paris}
     volumes:
-      - ./hosta/serveur/sauvegarde.sh:/sauvegarde.sh:ro
-      - ./hosta/serveur/lecture.sql:/lecture.sql:ro
-      - ./hosta/serveur/transfert.sh:/transfert.sh:ro
+      - ./millions/serveur/sauvegarde.sh:/sauvegarde.sh:ro
+      - ./millions/serveur/lecture.sql:/lecture.sql:ro
+      - ./millions/serveur/transfert.sh:/transfert.sh:ro
       - ./sauvegardes:/sauvegardes
     depends_on:
       db:

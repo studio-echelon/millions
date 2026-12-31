@@ -17,37 +17,37 @@ const ICI = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ICI, 'public');
 const conf = {
   port: Number(E.PORT || 4000),
-  motDePasse: E.HOSTA_MOT_DE_PASSE || '',
-  secret: E.HOSTA_SECRET || '',
-  nom: E.HOSTA_NOM || 'Hosta',
-  adresse: (E.HOSTA_ADRESSE_PUBLIQUE || '').replace(/\/$/, ''),
-  studio: E.HOSTA_STUDIO || '',
-  https: (E.HOSTA_ADRESSE_PUBLIQUE || '').startsWith('https://'),
+  motDePasse: E.MILLIONS_MOT_DE_PASSE || '',
+  secret: E.MILLIONS_SECRET || '',
+  nom: E.MILLIONS_NOM || 'Millions',
+  adresse: (E.MILLIONS_ADRESSE_PUBLIQUE || '').replace(/\/$/, ''),
+  studio: E.MILLIONS_STUDIO || '',
+  https: (E.MILLIONS_ADRESSE_PUBLIQUE || '').startsWith('https://'),
   clePublique: E.SUPABASE_PUBLISHABLE_KEY || E.ANON_KEY || '',
   cleSecrete: E.SUPABASE_SECRET_KEY || E.SERVICE_ROLE_KEY || '',
   service: E.SERVICE_ROLE_KEY || '',
-  auth: E.HOSTA_AUTH_URL || 'http://auth:9999',
-  stockage: E.HOSTA_STOCKAGE_URL || 'http://storage:5000',
-  sauvegardes: E.HOSTA_SAUVEGARDES || '/sauvegardes',
-  cout: Number(E.HOSTA_COUT_MENSUEL || 0),
-  budget: Number(E.HOSTA_BUDGET_MENSUEL || 30),
-  mcp: E.HOSTA_MCP_JETON || '',
-  mcpEcrit: E.HOSTA_MCP_ECRITURE === '1',
-  heures: Math.max(1, Number(E.HOSTA_SAUVEGARDE_HEURES) || 1),
-  tailleMax: Number(E.HOSTA_FICHIER_MAX || 209715200),
+  auth: E.MILLIONS_AUTH_URL || 'http://auth:9999',
+  stockage: E.MILLIONS_STOCKAGE_URL || 'http://storage:5000',
+  sauvegardes: E.MILLIONS_SAUVEGARDES || '/sauvegardes',
+  cout: Number(E.MILLIONS_COUT_MENSUEL || 0),
+  budget: Number(E.MILLIONS_BUDGET_MENSUEL || 30),
+  mcp: E.MILLIONS_MCP_JETON || '',
+  mcpEcrit: E.MILLIONS_MCP_ECRITURE === '1',
+  heures: Math.max(1, Number(E.MILLIONS_SAUVEGARDE_HEURES) || 1),
+  tailleMax: Number(E.MILLIONS_FICHIER_MAX || 209715200),
 };
 if (conf.motDePasse.length < 12 || conf.secret.length < 32) {
-  console.error('HOSTA_MOT_DE_PASSE (12 caractères) et HOSTA_SECRET (32 caractères) sont obligatoires.');
+  console.error('MILLIONS_MOT_DE_PASSE (12 caractères) et MILLIONS_SECRET (32 caractères) sont obligatoires.');
   process.exit(1);
 }
 
 const connexion = {
   host: E.POSTGRES_HOST || 'db', port: Number(E.POSTGRES_PORT || 5432),
-  user: E.HOSTA_DB_USER || 'postgres', password: E.POSTGRES_PASSWORD, database: E.POSTGRES_DB || 'postgres',
-  application_name: 'hosta-console',
+  user: E.MILLIONS_DB_USER || 'postgres', password: E.POSTGRES_PASSWORD, database: E.POSTGRES_DB || 'postgres',
+  application_name: 'millions-console',
 };
 if (conf.mcp && conf.mcp.length < 32) {
-  console.error('HOSTA_MCP_JETON doit faire au moins 32 caractères. Accès MCP coupé.');
+  console.error('MILLIONS_MCP_JETON doit faire au moins 32 caractères. Accès MCP coupé.');
   conf.mcp = '';
 }
 const bassin = new pg.Pool({ ...connexion, max: 4, idleTimeoutMillis: 10000, connectionTimeoutMillis: 4000, statement_timeout: 15000 });
@@ -67,13 +67,13 @@ const egal = (a, b) => {
 const DUREE = 12 * 3600;
 const nouvelleSession = () => { const t = `${Date.now() + DUREE * 1000}.${crypto.randomBytes(12).toString('base64url')}`; return `${t}.${signe(t)}`; };
 function sessionValide(req) {
-  const c = /(?:^|;\s*)hosta=([^;]+)/.exec(req.headers.cookie || '')?.[1];
+  const c = /(?:^|;\s*)millions=([^;]+)/.exec(req.headers.cookie || '')?.[1];
   if (!c) return false;
   const i = c.lastIndexOf('.');
   const t = c.slice(0, i);
   return i > 0 && egal(c.slice(i + 1), signe(t)) && Number(t.split('.')[0]) > Date.now();
 }
-const biscuit = (v, age) => `hosta=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${conf.https ? '; Secure' : ''}`;
+const biscuit = (v, age) => `millions=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${conf.https ? '; Secure' : ''}`;
 // Caddy est le seul à joindre la console : la dernière adresse de la liste est celle qu'il a vue.
 const adresseDe = (req) => (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
 const echecs = new Map();
@@ -117,11 +117,11 @@ const joindre = (hote, port) => new Promise((ok) => {
 /* ---------- état du serveur ---------- */
 const SERVICES = [
   ['base', 'Base de données', null],
-  ['comptes', 'Comptes', E.HOSTA_SONDE_AUTH || 'auth:9999'],
-  ['api', 'API', E.HOSTA_SONDE_REST || 'rest:3000'],
-  ['direct', 'Temps réel', E.HOSTA_SONDE_REALTIME || 'realtime:4000'],
-  ['fichiers', 'Fichiers', E.HOSTA_SONDE_STOCKAGE || 'storage:5000'],
-  ['fonctions', 'Fonctions', E.HOSTA_SONDE_FONCTIONS || 'functions:9000'],
+  ['comptes', 'Comptes', E.MILLIONS_SONDE_AUTH || 'auth:9999'],
+  ['api', 'API', E.MILLIONS_SONDE_REST || 'rest:3000'],
+  ['direct', 'Temps réel', E.MILLIONS_SONDE_REALTIME || 'realtime:4000'],
+  ['fichiers', 'Fichiers', E.MILLIONS_SONDE_STOCKAGE || 'storage:5000'],
+  ['fonctions', 'Fonctions', E.MILLIONS_SONDE_FONCTIONS || 'functions:9000'],
 ];
 let cpuAvant = null; let cpuPart = 0;
 function mesureCpu() {
@@ -172,7 +172,7 @@ async function etat() {
   if (s.erreur) alertes.push('La dernière sauvegarde a échoué');
   else if (!s.liste[0]) alertes.push('Aucune sauvegarde pour l’instant');
   else if (Date.now() - s.liste[0].date > (conf.heures * 2 + 1) * 3600e3) alertes.push('Les sauvegardes ont pris du retard');
-  const guichet = E.HOSTA_GUICHET_URL ? await fetch(`${E.HOSTA_GUICHET_URL}/sante`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => ({ panne: true })) : null;
+  const guichet = E.MILLIONS_GUICHET_URL ? await fetch(`${E.MILLIONS_GUICHET_URL}/sante`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => ({ panne: true })) : null;
   return { services, guichet, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, cout: conf.cout, budget: conf.budget };
 }
 
@@ -270,10 +270,10 @@ async function requete({ sql, ecriture }) {
 /* ---------- accès MCP ---------- */
 async function requeteUnique({ sql, ecriture }) {
   // La lecture passe par un utilisateur à part, créé par serveur/lecture.sql : « begin read only » seul laisse passer COPY TO PROGRAM.
-  const qui = ecriture ? {} : { user: 'hosta_lecture', password: conf.mcp };
-  const c = new pg.Client({ ...connexion, ...qui, application_name: 'hosta-mcp', statement_timeout: 20000, connectionTimeoutMillis: 4000 });
+  const qui = ecriture ? {} : { user: 'millions_lecture', password: conf.mcp };
+  const c = new pg.Client({ ...connexion, ...qui, application_name: 'millions-mcp', statement_timeout: 20000, connectionTimeoutMillis: 4000 });
   c.on('error', () => {});
-  await c.connect().catch((e) => { throw e.code === '28P01' || e.code === '28000' ? new Error('L’utilisateur hosta_lecture n’est pas prêt. Sur le serveur : sh run.sh restart sauvegarde') : e; });
+  await c.connect().catch((e) => { throw e.code === '28P01' || e.code === '28000' ? new Error('L’utilisateur millions_lecture n’est pas prêt. Sur le serveur : sh run.sh restart sauvegarde') : e; });
   try {
     await c.query(ecriture ? 'begin' : 'begin read only');
     // Le mode étendu refuse plusieurs requêtes d'un coup : impossible de sortir de la lecture seule.
@@ -290,7 +290,7 @@ async function decrire(schema, nom) {
   return { ...t, index, acces };
 }
 const transfert = creerTransfert({ dossier: conf.sauvegardes, stockage: conf.stockage, cle: conf.service, bassin, refuse });
-const veille = creerVeille({ dossier: conf.sauvegardes, etat, bassin, nom: conf.adresse || conf.nom, alerteUrl: E.HOSTA_ALERTE_URL, battementUrl: E.HOSTA_BATTEMENT_URL, heures: conf.heures, periode: Number(E.HOSTA_VEILLE_MS) || undefined });
+const veille = creerVeille({ dossier: conf.sauvegardes, etat, bassin, nom: conf.adresse || conf.nom, alerteUrl: E.MILLIONS_ALERTE_URL, battementUrl: E.MILLIONS_BATTEMENT_URL, heures: conf.heures, periode: Number(E.MILLIONS_VEILLE_MS) || undefined });
 veille.demarrer();
 
 /* ---------- plan de la base et modèles ---------- */
@@ -354,7 +354,7 @@ async function api(req, res, url) {
   const p = url.pathname.slice(5).split('/').map(decodeURIComponent);
   const r = `${m} ${p[0]}`;
   if (m !== 'GET') {
-    if (req.headers['x-hosta'] !== '1') refuse(403, 'Demande refusée.');
+    if (req.headers['x-millions'] !== '1') refuse(403, 'Demande refusée.');
     const o = req.headers.origin; if (o && new URL(o).host !== req.headers.host) refuse(403, 'Demande refusée.');
   }
   if (r === 'POST entree') {

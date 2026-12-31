@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 
-const SSL = process.env.HOSTA_TRANSFERT_SSL === 'disable' ? false : { rejectUnauthorized: false }; // Supabase signe avec sa propre autorité
+const SSL = process.env.MILLIONS_TRANSFERT_SSL === 'disable' ? false : { rejectUnauthorized: false }; // Supabase signe avec sa propre autorité
 
 /** Découpe l'adresse, même si le mot de passe contient des @ ou des / non encodés. */
 export function decoupe(texte) {

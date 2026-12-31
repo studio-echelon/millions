@@ -1,10 +1,10 @@
 #!/bin/sh
-# Installe Hosta sur un serveur Ubuntu ou Debian neuf.
+# Installe Millions sur un serveur Ubuntu ou Debian neuf.
 #   sudo sh installer.sh --domaine exemple.fr [--cout 17.64] [--site https://www.exemple.fr]
 #   sudo sh installer.sh --local            (essai sur une machine, sans HTTPS)
 set -eu
-REF=self-hosted/v0.8.7 # version officielle de Supabase sur laquelle Hosta est posé
-CIBLE=/opt/hosta
+REF=self-hosted/v0.8.7 # version officielle de Supabase sur laquelle Millions est posé
+CIBLE=/opt/millions
 DOMAINE=
 COUT=0
 SITE=
@@ -54,42 +54,42 @@ command -v curl >/dev/null || { apt-get update -qq && apt-get install -qq -y cur
 cd /opt
 script=$(mktemp)
 curl -fsSL "https://raw.githubusercontent.com/supabase/supabase/$REF/docker/setup.sh" -o "$script"
-sh "$script" -y --ref "$REF" --project-dir hosta
+sh "$script" -y --ref "$REF" --project-dir millions
 
-echo "2/4 Pose de Hosta"
+echo "2/4 Pose de Millions"
 cd "$CIBLE"
-mkdir -p hosta sites www sauvegardes
-cp -r "$ICI/console" "$ICI/serveur" "$ICI/outils" "$ICI/LICENSE" "$ICI/NOTICE" hosta/
-cp hosta/serveur/docker-compose.hosta.yml docker-compose.hosta.yml
-cp hosta/serveur/sites/exemple.caddy.txt sites/
+mkdir -p millions sites www sauvegardes
+cp -r "$ICI/console" "$ICI/serveur" "$ICI/outils" "$ICI/LICENSE" "$ICI/NOTICE" millions/
+cp millions/serveur/docker-compose.millions.yml docker-compose.millions.yml
+cp millions/serveur/sites/exemple.caddy.txt sites/
 chown 1000:1000 sauvegardes
 chmod 700 sauvegardes
 regle() { # regle NOM valeur : remplace la ligne, ou l'ajoute
 	if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >>.env; fi
 }
 MOT=$(openssl rand -hex 12)
-FICHIERS=docker-compose.yml:docker-compose.hosta.yml
+FICHIERS=docker-compose.yml:docker-compose.millions.yml
 [ "$JOURNAUX" = 0 ] || FICHIERS=$FICHIERS:docker-compose.logs.yml
 regle COMPOSE_FILE "$FICHIERS"
 if [ "$STUDIO_OUI" = 1 ]; then
 	regle COMPOSE_PROFILES studio
-	regle HOSTA_STUDIO "$STUDIO"
-	sed "s|^ADRESSE_STUDIO|$STUDIO|" hosta/serveur/sites/studio.caddy >sites/studio.caddy
+	regle MILLIONS_STUDIO "$STUDIO"
+	sed "s|^ADRESSE_STUDIO|$STUDIO|" millions/serveur/sites/studio.caddy >sites/studio.caddy
 fi
 regle SUPABASE_PUBLIC_URL "$API"
 regle API_EXTERNAL_URL "$API/auth/v1"
 regle SITE_URL "$SITE"
-regle POOLER_TENANT_ID hosta
+regle POOLER_TENANT_ID millions
 regle FUNCTIONS_MEMORY_LIMIT 1g
-regle HOSTA_API "$API"
-regle HOSTA_CONSOLE "$CONSOLE"
-regle HOSTA_MOT_DE_PASSE "$MOT"
-regle HOSTA_SECRET "$(openssl rand -hex 32)"
-regle HOSTA_MCP_JETON "$(openssl rand -hex 32)"
-regle HOSTA_MCP_ECRITURE 0
-regle HOSTA_COUT_MENSUEL "$COUT"
-regle HOSTA_BUDGET_MENSUEL 30
-[ "$LOCAL" = 0 ] || regle HOSTA_TRANSFERT_SSL disable
+regle MILLIONS_API "$API"
+regle MILLIONS_CONSOLE "$CONSOLE"
+regle MILLIONS_MOT_DE_PASSE "$MOT"
+regle MILLIONS_SECRET "$(openssl rand -hex 32)"
+regle MILLIONS_MCP_JETON "$(openssl rand -hex 32)"
+regle MILLIONS_MCP_ECRITURE 0
+regle MILLIONS_COUT_MENSUEL "$COUT"
+regle MILLIONS_BUDGET_MENSUEL 30
+[ "$LOCAL" = 0 ] || regle MILLIONS_TRANSFERT_SSL disable
 chmod 600 .env
 
 echo "3/4 Construction de la console"
@@ -101,8 +101,8 @@ sh run.sh start
 echo
 echo "C'est prêt."
 echo "  Console      : $CONSOLE"
-if [ "$DISCRET" = 1 ]; then echo "  Mot de passe : dans $CIBLE/.env, ligne HOSTA_MOT_DE_PASSE"; else echo "  Mot de passe : $MOT"; fi
+if [ "$DISCRET" = 1 ]; then echo "  Mot de passe : dans $CIBLE/.env, ligne MILLIONS_MOT_DE_PASSE"; else echo "  Mot de passe : $MOT"; fi
 echo "  API          : $API"
 [ "$STUDIO_OUI" = 0 ] || echo "  Studio       : $STUDIO (nom et mot de passe : lignes DASHBOARD_ de $CIBLE/.env)"
 echo
-echo "Reste à faire : les courriels (lignes SMTP_ de $CIBLE/.env) et la copie des sauvegardes ailleurs (hosta/outils/copie-externe.sh)."
+echo "Reste à faire : les courriels (lignes SMTP_ de $CIBLE/.env) et la copie des sauvegardes ailleurs (millions/outils/copie-externe.sh)."

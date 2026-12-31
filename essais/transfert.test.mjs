@@ -3,11 +3,11 @@
 import { test, before, after } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import { execFileSync, spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { banc } from './banc.mjs';
 const BIN = process.env.PG_BIN; const skip = BIN ? false : 'PG_BIN absent'; const ICI = path.dirname(fileURLToPath(import.meta.url)); const WIN = process.platform === 'win32';
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hosta-src-')); const D = path.join(tmp, 'pg'); const PORT = 4651; const MDP = 'p@ss/mot:%2'; let b; let web; let biscuit;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'millions-src-')); const D = path.join(tmp, 'pg'); const PORT = 4651; const MDP = 'p@ss/mot:%2'; let b; let web; let biscuit;
 const exe = (n, a, env = {}, input) => execFileSync(path.join(BIN, n), a, { env: { ...process.env, ...env }, input, encoding: 'utf8', stdio: n === 'pg_ctl' ? 'ignore' : 'pipe' })?.replaceAll('\r', '');
 const src = (sql) => exe('psql', ['-XqAt', '-v', 'ON_ERROR_STOP=1'], { PGHOST: 'localhost', PGPORT: PORT, PGUSER: 'postgres', PGPASSWORD: MDP, PGDATABASE: 'postgres' }, sql).trim();
 const ici = (sql) => exe('psql', ['-XqAt', '-v', 'ON_ERROR_STOP=1'], { PGHOST: 'localhost', PGPORT: b.pg, PGUSER: 'postgres', PGPASSWORD: 'essai', PGDATABASE: 'postgres' }, sql).trim();
-const api = async (m, p, d) => { const r = await fetch(`${b.url}/api/${p}`, { method: m, headers: { 'x-hosta': '1', cookie: biscuit }, body: d && JSON.stringify(d) }); if (p === 'entree') biscuit = r.headers.get('set-cookie').split(';')[0]; return { s: r.status, d: await r.json() }; };
+const api = async (m, p, d) => { const r = await fetch(`${b.url}/api/${p}`, { method: m, headers: { 'x-millions': '1', cookie: biscuit }, body: d && JSON.stringify(d) }); if (p === 'entree') biscuit = r.headers.get('set-cookie').split(';')[0]; return { s: r.status, d: await r.json() }; };
 const demande = (plus = {}) => ({ base: `postgresql://postgres:${MDP}@localhost:${PORT}/postgres`, cle: 'cle-src', adresse: 'http://localhost:4652', ...plus });
 // Le rôle du conteneur sauvegarde : attendre la demande, puis lancer le script.
 async function transfere(plus) {

@@ -1,10 +1,10 @@
-![Hosta : votre Supabase, sur votre serveur, pour moins de 30 € par mois](docs/banniere.svg)
+![Millions : votre Supabase, sur votre serveur, pour moins de 30 € par mois](docs/banniere.svg)
 
-Hosta installe les briques libres de Supabase (base PostgreSQL, comptes, API, temps réel, fichiers, fonctions), les met derrière HTTPS, les sauvegarde toutes les heures, les surveille et ajoute sa propre console en français. La bibliothèque `@supabase/supabase-js` marche sans changement : dans vos sites, seules l'adresse et la clé changent.
+Millions installe les briques libres de Supabase (base PostgreSQL, comptes, API, temps réel, fichiers, fonctions), les met derrière HTTPS, les sauvegarde toutes les heures, les surveille et ajoute sa propre console en français. La bibliothèque `@supabase/supabase-js` marche sans changement : dans vos sites, seules l'adresse et la clé changent.
 
 ![La console en mouvement](docs/console.gif)
 
-Chaque feuille est un service. S'il tombe en panne, sa feuille se fane.
+Le diamant est fait de milliers de points, un par donnée. Chaque service en tient une part : s'il tombe en panne, sa part se détache et tombe.
 
 ![Deux services en panne](docs/panne.png)
 
@@ -39,32 +39,32 @@ Dans Claude Code, sur votre ordinateur :
 
 ```
 /plugin marketplace add <compte>/<dépôt>
-/plugin install hosta@hosta
+/plugin install millions@millions
 ```
 
-Puis dites « installe Hosta sur mon VPS ». Claude vérifie le serveur, installe tout, contrôle que ça répond et se branche dessus. Il ne voit ni vos mots de passe ni vos clés Supabase. Il faut pouvoir se connecter au serveur avec une clé SSH.
+Puis dites « installe Millions sur mon VPS ». Claude vérifie le serveur, installe tout, contrôle que ça répond et se branche dessus. Il ne voit ni vos mots de passe ni vos clés Supabase. Il faut pouvoir se connecter au serveur avec une clé SSH.
 
 ## Installer à la main
 
 Il faut un serveur Ubuntu ou Debian neuf, et trois noms chez votre hébergeur de domaine qui mènent à son adresse : `api.exemple.fr`, `console.exemple.fr` et `studio.exemple.fr`.
 
 ```sh
-git clone <adresse de ce dépôt> && cd hosta
+git clone <adresse de ce dépôt> && cd millions
 sudo sh installer.sh --domaine exemple.fr --cout 17.64
 ```
 
-Le mot de passe de la console s'affiche à la fin. Il est aussi dans `/opt/hosta/.env`, avec toutes les clés : ne partagez jamais ce fichier.
+Le mot de passe de la console s'affiche à la fin. Il est aussi dans `/opt/millions/.env`, avec toutes les clés : ne partagez jamais ce fichier.
 
 Studio, le tableau de bord officiel de Supabase, est installé aussi, protégé par les lignes `DASHBOARD_` du `.env`. Il a tous les droits sur la base. Deux options :
 
-- `--sans-studio` : plus léger, avec la console Hosta seule.
+- `--sans-studio` : plus léger, avec la console Millions seule.
 - `--journaux` : ajoute les journaux de tous les services dans Studio. Il faut 8 Go de mémoire. L'outil qui les ramasse accède à Docker, donc à tout le serveur.
 
 Ensuite :
 
-1. **Courriels.** Remplissez les lignes `SMTP_` de `/opt/hosta/.env`, puis `sh run.sh recreate auth`. Sans ça, ni confirmation d'inscription ni mot de passe oublié.
+1. **Courriels.** Remplissez les lignes `SMTP_` de `/opt/millions/.env`, puis `sh run.sh recreate auth`. Sans ça, ni confirmation d'inscription ni mot de passe oublié.
 2. **Copie ailleurs.** Suivez le haut de `outils/copie-externe.sh`. Une sauvegarde gardée sur le même serveur disparaît avec lui.
-3. **Vos sites.** Un exemple prêt à copier est dans `/opt/hosta/sites`.
+3. **Vos sites.** Un exemple prêt à copier est dans `/opt/millions/sites`.
 
 ## Venir de Supabase
 
@@ -75,7 +75,7 @@ Dans la console, page **Transfert** : collez l'adresse de la base et la clé sec
 - **Rien n'est supprimé.** Supabase est seulement lu. Ici, le transfert ajoute les lignes et met à jour celles qui ont la même clé. Une sauvegarde part avant.
 - **On peut le relancer.** Seuls les ajouts et les changements arrivent, rien n'est doublé.
 - **Tout est compté.** À la fin, la console dit pour chaque table si des lignes manquent.
-- **Qui gagne ?** Supabase, sauf si vous cochez « Garder ma version ». Cochez-la dès que vos sites écrivent dans Hosta.
+- **Qui gagne ?** Supabase, sauf si vous cochez « Garder ma version ». Cochez-la dès que vos sites écrivent dans Millions.
 
 | Suit | À refaire à la main |
 |---|---|
@@ -91,7 +91,7 @@ Une ligne effacée sur Supabase après un premier transfert reste ici. Une table
 
 Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, fichiers et fonctions répondent de la même façon. Ce qui change est autour.
 
-| | Supabase | Hosta |
+| | Supabase | Millions |
 |---|---|---|
 | Code de vos sites | | Le même, sauf l'adresse et la clé |
 | Panne du serveur | Leur équipe s'en occupe | Vous, avec la dernière sauvegarde |
@@ -99,17 +99,17 @@ Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, 
 | Retour en arrière | À la minute, en option payante | Au jour près |
 | Fichiers loin du serveur | Servis par un CDN mondial | Servis depuis un seul endroit |
 | Copies de test (branches) | Oui | Non |
-| Console | Très complète | Studio, leur tableau de bord en version auto-hébergée, plus la console Hosta |
+| Console | Très complète | Studio, leur tableau de bord en version auto-hébergée, plus la console Millions |
 | Assistance | Oui | Non |
 
 ## Brancher Claude (MCP)
 
 ![La page Branchement](docs/claude.png)
 
-Hosta contient un serveur MCP. Claude peut alors répondre à « combien de comptes ce mois-ci ? » en regardant lui-même dans la base. Dans la console, page Branchement, copiez la commande :
+Millions contient un serveur MCP. Claude peut alors répondre à « combien de comptes ce mois-ci ? » en regardant lui-même dans la base. Dans la console, page Branchement, copiez la commande :
 
 ```sh
-claude mcp add --transport http hosta https://console.exemple.fr/mcp --header "Authorization: Bearer <votre jeton>"
+claude mcp add --transport http millions https://console.exemple.fr/mcp --header "Authorization: Bearer <votre jeton>"
 ```
 
 | Outil | Ce qu'il fait |
@@ -124,9 +124,9 @@ claude mcp add --transport http hosta https://console.exemple.fr/mcp --header "A
 | `ecrire_sql` | Coupé par défaut |
 
 - Le jeton permet de **tout lire**, y compris les courriels et les mots de passe chiffrés des comptes, et ce que Claude lit part chez Anthropic. Ne le donnez qu'aux personnes qui ont déjà le mot de passe de la console.
-- Pour autoriser l'écriture : `HOSTA_MCP_ECRITURE=1` dans `.env`. Pour tout couper : `HOSTA_MCP_JETON=` vide. Puis `sh run.sh recreate console sauvegarde`.
-- La lecture passe par un utilisateur PostgreSQL à part, `hosta_lecture`, qui n'a aucun droit d'écriture ni sur les fichiers du serveur.
-- L'accès marche avec les logiciels qui savent envoyer un jeton, comme Claude Code. Les connecteurs de claude.ai demandent une connexion OAuth, que Hosta n'a pas.
+- Pour autoriser l'écriture : `MILLIONS_MCP_ECRITURE=1` dans `.env`. Pour tout couper : `MILLIONS_MCP_JETON=` vide. Puis `sh run.sh recreate console sauvegarde`.
+- La lecture passe par un utilisateur PostgreSQL à part, `millions_lecture`, qui n'a aucun droit d'écriture ni sur les fichiers du serveur.
+- L'accès marche avec les logiciels qui savent envoyer un jeton, comme Claude Code. Les connecteurs de claude.ai demandent une connexion OAuth, que Millions n'a pas.
 
 L'assistant est prié de lire `bilan` au début de chaque discussion. Il ne regarde rien quand il est fermé : pour être prévenu quand même, réglez les alertes ci-dessous.
 
@@ -136,9 +136,9 @@ Toutes les 30 secondes, la console vérifie les services, le disque, la mémoire
 
 | Ligne | Effet |
 |---|---|
-| `HOSTA_ALERTE_URL` | Adresse d'un webhook Discord ou Slack, ou d'un sujet [ntfy](https://ntfy.sh) pour le téléphone |
-| `HOSTA_BATTEMENT_URL` | Adresse appelée à chaque passage, par exemple chez healthchecks.io. Si le serveur entier meurt, c'est ce service qui vous prévient |
-| `HOSTA_SAUVEGARDE_HEURES` | Heures entre deux sauvegardes, 1 par défaut. On garde les 24 dernières, puis une par jour pendant 7 jours |
+| `MILLIONS_ALERTE_URL` | Adresse d'un webhook Discord ou Slack, ou d'un sujet [ntfy](https://ntfy.sh) pour le téléphone |
+| `MILLIONS_BATTEMENT_URL` | Adresse appelée à chaque passage, par exemple chez healthchecks.io. Si le serveur entier meurt, c'est ce service qui vous prévient |
+| `MILLIONS_SAUVEGARDE_HEURES` | Heures entre deux sauvegardes, 1 par défaut. On garde les 24 dernières, puis une par jour pendant 7 jours |
 
 Puis `sh run.sh recreate console sauvegarde`.
 
@@ -159,7 +159,7 @@ Un petit service placé devant la base, sur la même adresse que l'API. Il lui f
 ### Messages
 
 ```js
-await fetch(`${API}/hosta/v1/messages`, { method: 'POST',
+await fetch(`${API}/millions/v1/messages`, { method: 'POST',
   headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}` },
   body: JSON.stringify({ conversation, texte, cle: crypto.randomUUID() }) })
 ```
@@ -167,7 +167,7 @@ await fetch(`${API}/hosta/v1/messages`, { method: 'POST',
 - Les messages qui arrivent en même temps sont écrits ensemble. La réponse `201` ne part qu'une fois le paquet écrit sur le disque.
 - Gardez la même `cle` quand vous renvoyez : le message n'est jamais en double.
 - Si la base redémarre, les messages attendent jusqu'à 40 secondes. Au-delà, la réponse est `503` : renvoyez.
-- 20 messages par seconde et par personne, réglable avec `HOSTA_GUICHET_PAR_SECONDE`. On peut en envoyer jusqu'à 100 d'un coup, dans un tableau.
+- 20 messages par seconde et par personne, réglable avec `MILLIONS_GUICHET_PAR_SECONDE`. On peut en envoyer jusqu'à 100 d'un coup, dans un tableau.
 
 Mesuré sur le banc du projet, avec 4 processeurs réservés aux vrais logiciels (PostgreSQL, API, Caddy) et écriture forcée sur le disque :
 
@@ -184,17 +184,17 @@ Mesuré sur le banc du projet, avec 4 processeurs réservés aux vrais logiciels
 
 ### Paiements avec Stripe
 
-1. Dans Stripe, créez vos prix, puis un webhook vers `https://api.exemple.fr/hosta/v1/stripe` avec les événements `checkout.session.*`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.funds_*` et `customer.subscription.*`.
+1. Dans Stripe, créez vos prix, puis un webhook vers `https://api.exemple.fr/millions/v1/stripe` avec les événements `checkout.session.*`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.funds_*` et `customer.subscription.*`.
 2. Dans `.env`, puis `sh run.sh recreate guichet` :
 
 | Ligne | Valeur |
 |---|---|
 | `STRIPE_CLE_SECRETE` | Une clé limitée. En lecture : Events, Prices, Charges, Subscriptions. En écriture : Checkout Sessions, Customer portal |
 | `STRIPE_SECRET_WEBHOOK` | Le secret du webhook, `whsec_…` |
-| `HOSTA_PAIEMENT_PRIX` | Vos prix et leur formule : `price_123:pro,price_456:equipe` |
-| `HOSTA_PAIEMENT_RETOUR` | La page où revenir : `https://www.exemple.fr/compte` |
+| `MILLIONS_PAIEMENT_PRIX` | Vos prix et leur formule : `price_123:pro,price_456:equipe` |
+| `MILLIONS_PAIEMENT_RETOUR` | La page où revenir : `https://www.exemple.fr/compte` |
 
-3. Dans votre site, `POST /hosta/v1/payer` avec `{ "prix": "price_123" }` rend l'adresse de la page de paiement, et `POST /hosta/v1/gerer` celle où changer de carte ou arrêter.
+3. Dans votre site, `POST /millions/v1/payer` avec `{ "prix": "price_123" }` rend l'adresse de la page de paiement, et `POST /millions/v1/gerer` celle où changer de carte ou arrêter.
 
 Les cartes ne passent jamais par votre serveur : la page est celle de Stripe. Reçus, échecs, remboursements et litiges vont dans `paiements`, en centimes, une seule fois chacun, même si Stripe répète ou envoie dans le désordre. Toutes les heures et au démarrage, le guichet demande à Stripe ce qu'il aurait manqué. Ce n'est pas une comptabilité : factures et TVA restent chez Stripe.
 
@@ -208,15 +208,15 @@ node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/mod
 
 ## Tous les jours
 
-| Besoin | Commande, depuis `/opt/hosta` |
+| Besoin | Commande, depuis `/opt/millions` |
 |---|---|
 | Redémarrer un service | `sh run.sh restart auth` |
 | Lire ce qu'il dit | `sh run.sh logs auth` |
-| Revenir à une sauvegarde | `sh hosta/outils/restaurer.sh sauvegardes/<fichier>` |
+| Revenir à une sauvegarde | `sh millions/outils/restaurer.sh sauvegardes/<fichier>` |
 | Mettre à jour la console | `sudo sh outils/mettre-a-jour.sh`, depuis ce dépôt |
 | Mettre à jour Supabase | `sh update.sh`, le script officiel, après une sauvegarde |
 
-## Ce que Hosta ne fait pas
+## Ce que Millions ne fait pas
 
 - Revenir à la minute près : on revient à la dernière sauvegarde, donc jusqu'à une heure en arrière.
 - Tenir debout si le serveur tombe : il n'y en a qu'un.
@@ -230,4 +230,4 @@ node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/mod
 
 ## Licence
 
-[Apache 2.0](LICENSE). Les logiciels utilisés sont listés dans [NOTICE](NOTICE). Hosta n'est pas lié à Supabase Inc.
+[Apache 2.0](LICENSE). Les logiciels utilisés sont listés dans [NOTICE](NOTICE). Millions n'est pas lié à Supabase Inc.

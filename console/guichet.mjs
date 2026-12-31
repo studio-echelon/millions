@@ -3,11 +3,11 @@
 import http from 'node:http'; import crypto from 'node:crypto'; import pg from 'pg';
 
 const E = process.env; const n = (v, d) => (Number(v) > 0 ? Number(v) : d);
-const PAQUET = 1000; const EN_VOL = 3; const FILE_MAX = n(E.HOSTA_GUICHET_FILE, 50000); const POIDS_MAX = 48e6; const ATTENTE_MAX = 40000;
-const PAR_SECONDE = n(E.HOSTA_GUICHET_PAR_SECONDE, 20); const RAFALE = PAR_SECONDE * 5;
-const STRIPE = { cle: E.STRIPE_CLE_SECRETE || '', secrets: (E.STRIPE_SECRET_WEBHOOK || '').split(',').map((x) => x.trim()).filter(Boolean), url: E.HOSTA_STRIPE_URL || 'https://api.stripe.com', retour: E.HOSTA_PAIEMENT_RETOUR || '',
-  prix: new Map((E.HOSTA_PAIEMENT_PRIX || '').split(',').map((x) => x.trim().split(':')).filter((x) => x[0])) }; // price_123:pro,price_456:equipe
-const bassin = new pg.Pool({ host: E.POSTGRES_HOST || 'db', port: Number(E.POSTGRES_PORT || 5432), user: E.HOSTA_GUICHET_USER || 'authenticator', password: E.POSTGRES_PASSWORD, database: E.POSTGRES_DB || 'postgres', options: '-c role=service_role', application_name: 'hosta-guichet', max: EN_VOL + 3, connectionTimeoutMillis: 3000, statement_timeout: 15000, query_timeout: 20000, keepAlive: true });
+const PAQUET = 1000; const EN_VOL = 3; const FILE_MAX = n(E.MILLIONS_GUICHET_FILE, 50000); const POIDS_MAX = 48e6; const ATTENTE_MAX = 40000;
+const PAR_SECONDE = n(E.MILLIONS_GUICHET_PAR_SECONDE, 20); const RAFALE = PAR_SECONDE * 5;
+const STRIPE = { cle: E.STRIPE_CLE_SECRETE || '', secrets: (E.STRIPE_SECRET_WEBHOOK || '').split(',').map((x) => x.trim()).filter(Boolean), url: E.MILLIONS_STRIPE_URL || 'https://api.stripe.com', retour: E.MILLIONS_PAIEMENT_RETOUR || '',
+  prix: new Map((E.MILLIONS_PAIEMENT_PRIX || '').split(',').map((x) => x.trim().split(':')).filter((x) => x[0])) }; // price_123:pro,price_456:equipe
+const bassin = new pg.Pool({ host: E.POSTGRES_HOST || 'db', port: Number(E.POSTGRES_PORT || 5432), user: E.MILLIONS_GUICHET_USER || 'authenticator', password: E.POSTGRES_PASSWORD, database: E.POSTGRES_DB || 'postgres', options: '-c role=service_role', application_name: 'millions-guichet', max: EN_VOL + 3, connectionTimeoutMillis: 3000, statement_timeout: 15000, query_timeout: 20000, keepAlive: true });
 bassin.on('error', () => {});
 bassin.on('connect', (c) => c.on('error', () => {})); // sans cela, une coupure en pleine transaction arrêterait tout le programme
 class Refus extends Error { constructor(code, message, plus = {}) { super(message); this.code = code; this.plus = plus; } }
@@ -136,13 +136,13 @@ async function rattrape() {
   let faits = 0; for (const e of manque.reverse()) await traite(e).then(() => { faits++; }, () => {}); // un événement fautif n'arrête pas les autres
   if (manque.length) console.log(`${faits} événement(s) de paiement rattrapé(s) sur ${manque.length}`);
 }
-if (STRIPE.cle) { let court = false; const va = async () => { if (court) return; court = true; await rattrape().catch((e) => { if (e.code !== '42P01') console.error('Rattrapage des paiements remis à plus tard :', e.message); }); court = false; }; setTimeout(va, n(E.HOSTA_RATTRAPAGE_MS, 20000)).unref(); setInterval(va, 3600e3).unref(); }
+if (STRIPE.cle) { let court = false; const va = async () => { if (court) return; court = true; await rattrape().catch((e) => { if (e.code !== '42P01') console.error('Rattrapage des paiements remis à plus tard :', e.message); }); court = false; }; setTimeout(va, n(E.MILLIONS_RATTRAPAGE_MS, 20000)).unref(); setInterval(va, 3600e3).unref(); }
 async function payer(req, d) {
-  const c = personne(req); mesure(c.sub, 10); const prix = d?.prix; if (!STRIPE.prix.has(prix)) throw new Refus(400, 'Prix inconnu'); if (!/^https?:\/\//.test(STRIPE.retour)) throw new Refus(501, 'HOSTA_PAIEMENT_RETOUR n’est pas réglé');
+  const c = personne(req); mesure(c.sub, 10); const prix = d?.prix; if (!STRIPE.prix.has(prix)) throw new Refus(400, 'Prix inconnu'); if (!/^https?:\/\//.test(STRIPE.retour)) throw new Refus(501, 'MILLIONS_PAIEMENT_RETOUR n’est pas réglé');
   const p = await stripe(`prices/${encodeURIComponent(prix)}`); const abo = p.type === 'recurring';
   if (abo && (await bassin.query("select 1 from public.abonnements where compte=$1 and statut in ('essai','actif','impaye') and fin_le>now()", [c.sub])).rowCount) throw new Refus(409, 'Vous avez déjà un abonnement');
   const client = (await bassin.query('select client from public.clients_paiement where compte=$1 order by depuis desc limit 1', [c.sub])).rows[0]?.client; const u = new URL(STRIPE.retour); const bon = new URL(u); bon.searchParams.set('paiement', 'fait'); const non = new URL(u); non.searchParams.set('paiement', 'annule');
-  const s = await stripe('checkout/sessions', { mode: abo ? 'subscription' : 'payment', 'line_items[0][price]': prix, 'line_items[0][quantity]': '1', client_reference_id: c.sub, 'metadata[compte]': c.sub, [abo ? 'subscription_data[metadata][compte]' : 'payment_intent_data[metadata][compte]']: c.sub, success_url: String(bon), cancel_url: String(non), ...(client ? { customer: client } : { ...(c.email ? { customer_email: c.email } : {}), ...(abo ? {} : { customer_creation: 'always' }) }) }, `hosta-${c.sub}-${prix}-${client || 0}-${Math.floor(Date.now() / 600000)}`); // deux clics, une seule page
+  const s = await stripe('checkout/sessions', { mode: abo ? 'subscription' : 'payment', 'line_items[0][price]': prix, 'line_items[0][quantity]': '1', client_reference_id: c.sub, 'metadata[compte]': c.sub, [abo ? 'subscription_data[metadata][compte]' : 'payment_intent_data[metadata][compte]']: c.sub, success_url: String(bon), cancel_url: String(non), ...(client ? { customer: client } : { ...(c.email ? { customer_email: c.email } : {}), ...(abo ? {} : { customer_creation: 'always' }) }) }, `millions-${c.sub}-${prix}-${client || 0}-${Math.floor(Date.now() / 600000)}`); // deux clics, une seule page
   return [200, { url: s.url }];
 }
 async function gerer(req) {
@@ -156,7 +156,7 @@ const ENTETES = { 'content-type': 'application/json; charset=utf-8', 'access-con
 const serveur = http.createServer(async (req, res) => {
   const rep = (code, d, plus) => { if (!res.headersSent) { res.writeHead(code, { ...ENTETES, ...plus }); res.end(d === undefined ? '' : JSON.stringify(d)); } };
   try {
-    const p = req.url.split('?')[0].replace(/^\/hosta\/v1\//, '');
+    const p = req.url.split('?')[0].replace(/^\/millions\/v1\//, '');
     if (req.method === 'OPTIONS') return rep(204, undefined, { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-max-age': '86400' });
     if (req.method === 'GET' && req.url === '/sante') return rep(200, { attente: file.length, ecrits, paquets, base: !panneJusqua });
     if (req.method !== 'POST') throw new Refus(404, 'Rien ici');

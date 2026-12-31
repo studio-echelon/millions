@@ -1,6 +1,6 @@
 #!/bin/sh
 # 250 visiteurs sur une vraie installation : une page et trois lectures dans la base chacun, toutes les 1 à 3 secondes.
-# À lancer depuis /opt/hosta, avec le chemin du projet : sh essais/mesure.sh <projet> <node>
+# À lancer depuis /opt/millions, avec le chemin du projet : sh essais/mesure.sh <projet> <node>
 set -eu
 PROJET=$1
 NODE=${2:-node}

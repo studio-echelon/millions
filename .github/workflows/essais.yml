@@ -33,10 +33,10 @@ jobs:
       - name: Compte, API, fichiers, sauvegarde et restauration
         run: |
           N=$(command -v node)
-          sudo sh -c "cd /opt/hosta && $N $GITHUB_WORKSPACE/essais/complet.mjs"
+          sudo sh -c "cd /opt/millions && $N $GITHUB_WORKSPACE/essais/complet.mjs"
       - name: 250 visiteurs en même temps
         run: |
           N=$(command -v node)
-          sudo sh -c "cd /opt/hosta && sh $GITHUB_WORKSPACE/essais/mesure.sh $GITHUB_WORKSPACE $N"
+          sudo sh -c "cd /opt/millions && sh $GITHUB_WORKSPACE/essais/mesure.sh $GITHUB_WORKSPACE $N"
       - if: failure()
-        run: sudo sh -c "cd /opt/hosta && docker compose ps -a && docker compose logs --tail 60"
+        run: sudo sh -c "cd /opt/millions && docker compose ps -a && docker compose logs --tail 60"

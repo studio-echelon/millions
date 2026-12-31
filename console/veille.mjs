@@ -133,7 +133,7 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
       examine_le: new Date(dernier).toISOString(), controles_de_la_base_complets: !!e.base && !fondCasse, problemes: l,
       derniers_evenements: m.journal.slice(0, 30), sur_24_heures: evolution(1), sur_7_jours: evolution(7),
       serveur: { services: e.services.map((s) => ({ nom: s.nom, ok: s.ok })), memoire: `${go(e.memoire.utilise)} sur ${go(e.memoire.total)}`, disque: e.disque && `${go(e.disque.utilise)} sur ${go(e.disque.total)}`, processeur: `${nb(e.processeur.part * 100)} % de ${e.processeur.coeurs} cœurs`, comptes: e.comptes, base: e.base && go(e.base.taille), connexions: e.base && `${e.base.connexions} sur ${e.base.connexions_max}`, derniere_sauvegarde: e.sauvegarde?.date ?? null },
-      alertes_envoyees: alerteUrl ? m.envoi || 'Branchées, aucune envoyée' : 'Non branchées : HOSTA_ALERTE_URL est vide, personne n\'est prévenu hors de la console',
+      alertes_envoyees: alerteUrl ? m.envoi || 'Branchées, aucune envoyée' : 'Non branchées : MILLIONS_ALERTE_URL est vide, personne n\'est prévenu hors de la console',
     };
   }
   const demarrer = () => { const f = () => examiner(false).catch((x) => console.error('Veille :', x.message)).finally(() => { setTimeout(f, periode).unref(); }); setTimeout(f, Math.min(periode, 3000)).unref(); };

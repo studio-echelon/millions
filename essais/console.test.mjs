@@ -1,13 +1,13 @@
 import { test, before, after } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path';
 import { banc } from './banc.mjs';
 let b; let jeton;
-const ap = async (m, c, d, h = {}) => { const r = await fetch(`${b.url}/api/${c}`, { method: m, headers: { cookie: jeton || '', 'x-hosta': '1', ...h }, body: d === undefined ? undefined : typeof d === 'string' ? d : JSON.stringify(d) }); return { s: r.status, d: await r.json().catch(() => null), h: r.headers }; };
+const ap = async (m, c, d, h = {}) => { const r = await fetch(`${b.url}/api/${c}`, { method: m, headers: { cookie: jeton || '', 'x-millions': '1', ...h }, body: d === undefined ? undefined : typeof d === 'string' ? d : JSON.stringify(d) }); return { s: r.status, d: await r.json().catch(() => null), h: r.headers }; };
 before(async () => { b = await banc({ port: 4200, panne: ['FONCTIONS'] }); }); after(() => b.fin());
 
 test('rien sans mot de passe', async () => { for (const c of ['etat', 'tables', 'comptes', 'branchement', 'sauvegardes']) assert.equal((await ap('GET', c)).s, 401); assert.equal((await ap('POST', 'requete', { sql: 'select 1' })).s, 401); });
-test('session falsifiée refusée', async () => { assert.equal((await ap('GET', 'etat', undefined, { cookie: `hosta=${Date.now() + 1e9}.abc.fausse` })).s, 401); });
+test('session falsifiée refusée', async () => { assert.equal((await ap('GET', 'etat', undefined, { cookie: `millions=${Date.now() + 1e9}.abc.fausse` })).s, 401); });
 test('entrée', async () => { assert.equal((await ap('POST', 'entree', { motDePasse: 'non' })).s, 401); const r = await ap('POST', 'entree', { motDePasse: 'mot-de-passe-essai' }); assert.equal(r.s, 200); const c = r.h.get('set-cookie'); assert.match(c, /HttpOnly; SameSite=Strict/); jeton = c.split(';')[0]; });
-test('demandes venues d’ailleurs refusées', async () => { assert.equal((await ap('POST', 'requete', { sql: 'select 1' }, { 'x-hosta': '0' })).s, 403); assert.equal((await ap('POST', 'requete', { sql: 'select 1' }, { origin: 'https://mechant.fr' })).s, 403); });
+test('demandes venues d’ailleurs refusées', async () => { assert.equal((await ap('POST', 'requete', { sql: 'select 1' }, { 'x-millions': '0' })).s, 403); assert.equal((await ap('POST', 'requete', { sql: 'select 1' }, { origin: 'https://mechant.fr' })).s, 403); });
 test('état', async () => { const { d } = await ap('GET', 'etat'); assert.equal(d.services.filter((s) => !s.ok).map((s) => s.cle).join(), 'fonctions'); assert.equal(d.comptes, 248); assert.equal(d.base.tables, 4); });
 test('tables : page, tri, recherche', async () => {
   const p = 'tables/public/projets'; let { d } = await ap('GET', p); assert.equal(d.total, 132); assert.equal(d.lignes.length, 50);

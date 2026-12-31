@@ -1,8 +1,8 @@
-Hosta
+Millions
 Copyright 2026 Studio Echelon
 
-Hosta n'est ni fait, ni soutenu, ni vérifié par Supabase. « Supabase » est une marque de Supabase Inc.,
-citée ici seulement pour dire avec quoi Hosta fonctionne.
+Millions n'est ni fait, ni soutenu, ni vérifié par Supabase. « Supabase » est une marque de Supabase Inc.,
+citée ici seulement pour dire avec quoi Millions fonctionne.
 
 L'installateur télécharge ces logiciels depuis leurs sources officielles, sans les modifier :
   Supabase (configuration Docker), Realtime, Storage, Supavisor   Apache-2.0
@@ -13,6 +13,5 @@ L'installateur télécharge ces logiciels depuis leurs sources officielles, sans
   Envoy, Caddy, imgproxy                                          Apache-2.0
 
 Inclus dans la console :
-  Polices Inter Tight, Playfair Display, Geist Mono                    OFL-1.1 (console/public/polices)
-  Icônes Lucide                                                   ISC, Copyright Lucide Contributors
+  Polices Inter Tight, Geist Mono                    OFL-1.1 (console/public/polices)
   node-postgres, SDK MCP officiel, Zod (installés par npm)       MIT

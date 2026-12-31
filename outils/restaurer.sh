@@ -1,8 +1,8 @@
 #!/bin/sh
-# Remet la base dans l'état d'une sauvegarde. À lancer depuis /opt/hosta :
-#   sh hosta/outils/restaurer.sh sauvegardes/base-20261231-030000.dump
+# Remet la base dans l'état d'une sauvegarde. À lancer depuis /opt/millions :
+#   sh millions/outils/restaurer.sh sauvegardes/base-20261231-030000.dump
 set -eu
-[ -f docker-compose.hosta.yml ] || { echo "Lancez ce script depuis /opt/hosta" >&2; exit 1; }
+[ -f docker-compose.millions.yml ] || { echo "Lancez ce script depuis /opt/millions" >&2; exit 1; }
 F=${1:?indiquez le fichier de sauvegarde}
 [ -f "$F" ] || { echo "Fichier introuvable : $F" >&2; exit 1; }
 if [ "${2:-}" != --oui ]; then

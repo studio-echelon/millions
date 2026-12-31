@@ -1,4 +1,4 @@
-{$HOSTA_API} {
+{$MILLIONS_API} {
 	@api path /auth/v1/* /rest/v1/* /graphql/v1 /realtime/v1/* /storage/v1/* /functions/v1/* /sso/* /.well-known/oauth-authorization-server/auth/v1
 	handle @api {
 		reverse_proxy api-gw:8000 {
@@ -9,7 +9,7 @@
 		}
 	}
 	# Le guichet : messages en rafale et paiements
-	handle /hosta/v1/* {
+	handle /millions/v1/* {
 		reverse_proxy guichet:4001 {
 			transport http {
 				keepalive_idle_conns_per_host 512
@@ -22,7 +22,7 @@
 	header -Server
 }
 
-{$HOSTA_CONSOLE} {
+{$MILLIONS_CONSOLE} {
 	reverse_proxy console:4000
 	header -Server
 }

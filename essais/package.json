@@ -1,1 +1,1 @@
-{"name":"hosta-essais","private":true,"type":"module","scripts":{"test":"node --test console.test.mjs mcp.test.mjs veille.test.mjs guichet.test.mjs transfert.test.mjs","banc":"node banc.mjs"},"devDependencies":{"embedded-postgres":"19.0.0-beta.20"}}
+{"name":"millions-essais","private":true,"type":"module","scripts":{"test":"node --test console.test.mjs mcp.test.mjs veille.test.mjs guichet.test.mjs transfert.test.mjs","banc":"node banc.mjs"},"devDependencies":{"embedded-postgres":"19.0.0-beta.20"}}
