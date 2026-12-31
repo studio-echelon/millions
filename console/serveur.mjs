@@ -52,6 +52,7 @@ if (conf.mcp && conf.mcp.length < 32) {
 }
 const bassin = new pg.Pool({ ...connexion, max: 4, idleTimeoutMillis: 10000, connectionTimeoutMillis: 4000, statement_timeout: 15000 });
 bassin.on('error', () => {});
+bassin.on('connect', (c) => c.on('error', () => {})); // sans cela, une coupure en pleine transaction arrêterait tout le programme
 const id = pg.escapeIdentifier;
 
 class Erreur extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -171,7 +172,8 @@ async function etat() {
   if (s.erreur) alertes.push('La dernière sauvegarde a échoué');
   else if (!s.liste[0]) alertes.push('Aucune sauvegarde pour l’instant');
   else if (Date.now() - s.liste[0].date > (conf.heures * 2 + 1) * 3600e3) alertes.push('Les sauvegardes ont pris du retard');
-  return { services, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, cout: conf.cout, budget: conf.budget };
+  const guichet = E.HOSTA_GUICHET_URL ? await fetch(`${E.HOSTA_GUICHET_URL}/sante`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => ({ panne: true })) : null;
+  return { services, guichet, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, cout: conf.cout, budget: conf.budget };
 }
 
 /* ---------- tables ---------- */
@@ -304,7 +306,7 @@ async function plan() {
   ]);
   return { tables: liste.map((t) => ({ table: `${t.schema}.${t.nom}`, lignes_environ: t.lignes, ouverte_a_l_api: t.api, protegee_par_ligne: t.rls, regles: t.regles })), colonnes: un(colonnes), contraintes: un(liens), regles_d_acces: un(regles), fonctions: un(fonctions), declencheurs: un(declencheurs), enumerations: un(enumerations) };
 }
-const MODELES = { commentaires: ['Commentaires', 'Sous un article, un modèle 3D, un produit. Réponses, modération et limite anti-spam', ['commentaires']], messages: ['Messages privés', 'À deux ou en groupe, avec le « lu ». Seuls les membres les voient', ['conversations', 'participants', 'messages_prives']], abonnements: ['Abonnements', 'Formule, statut et fin. Personne ne peut s’abonner sans votre serveur', ['abonnements', 'evenements_paiement']] };
+const MODELES = { commentaires: ['Commentaires', 'Sous un article, un modèle 3D, un produit. Réponses, modération et limite anti-spam', ['commentaires']], messages: ['Messages privés', 'À deux ou en groupe, avec le « lu ». Seuls les membres les voient', ['conversations', 'participants', 'messages_prives']], abonnements: ['Paiements et abonnements', 'Le livre de comptes, la formule de chacun et sa date de fin. Stripe le remplit, personne ne peut tricher', ['abonnements', 'paiements', 'evenements_paiement', 'clients_paiement', 'evenements_stripe']] };
 async function modeles() {
   const la = new Set((await tables()).filter((t) => t.schema === 'public').map((t) => t.nom));
   return Promise.all(Object.entries(MODELES).map(async ([cle, [nom, texte, t]]) => ({ cle, nom, texte, tables: t, pose: t.every((x) => la.has(x)), sql: await fsp.readFile(path.join(ICI, 'modeles', `${cle}.sql`), 'utf8') })));

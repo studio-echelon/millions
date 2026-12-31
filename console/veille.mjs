@@ -26,6 +26,8 @@ const CONTROLES = [
   { cle: 'compteur-plein', gravite: 'attention', sql: `select s.sequencename objet, (100.0*s.last_value/least(s.max_value, case when t.typname='int4' then 2147483647 when t.typname='int2' then 32767 else 9223372036854775807 end))::int part from pg_sequences s join pg_namespace n on n.nspname=s.schemaname join pg_class c on c.relname=s.sequencename and c.relnamespace=n.oid join pg_depend d on d.objid=c.oid and d.deptype in ('a','i') and d.refobjsubid>0 join pg_attribute a on a.attrelid=d.refobjid and a.attnum=d.refobjsubid join pg_type t on t.oid=a.atttypid
       where s.schemaname='public' and s.last_value > 0.8*least(s.max_value, case when t.typname='int4' then 2147483647 when t.typname='int2' then 32767 else 9223372036854775807 end)`,
     texte: (o) => [`Le compteur ${o.objet} est rempli à ${o.part} %`, 'Une fois plein, plus aucune ligne ne pourra être ajoutée.', 'Passer la colonne en bigint'] },
+  { cle: 'paiement-perdu', gravite: 'attention', sql: "select count(*)::int objet, min(id) premier from public.evenements_stripe where traite_le is null and recu_le < now()-interval '1 hour' having count(*)>0",
+    texte: (o) => [`${o.objet} événement${o.objet > 1 ? 's' : ''} de paiement sans compte`, 'Stripe a prévenu, mais on ne sait pas à quel compte c\'est.', `Regarder public.evenements_stripe où traite_le est vide (premier : ${o.premier}), puis ajouter le client dans public.clients_paiement`], unique: true },
 ];
 const VIFS = [
   { cle: 'requete-longue', gravite: 'attention', sql: "select count(*)::int objet, max(extract(epoch from now()-query_start))::int s from pg_stat_activity where backend_type='client backend' and state='active' and pid<>pg_backend_pid() and now()-query_start > interval '60 seconds' and application_name not in ('pg_dump') having count(*)>0",
@@ -70,6 +72,8 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
   function duServeur(e, ext) {
     const l = []; const p = (cle, gravite, titre, detail, remede) => l.push({ cle, gravite, titre, detail, remede });
     for (const s of e.services) if (!s.ok) p(`panne:${s.cle}`, 'urgent', `${s.nom} ne répond plus`, 'Vos sites sont touchés.', 'Sur le serveur : sh run.sh logs, puis sh run.sh restart');
+    if (e.guichet?.panne) p('guichet', 'urgent', 'Le guichet ne répond plus', 'Les messages envoyés par lui et les paiements n\'arrivent plus. Stripe renverra les siens.', 'Sur le serveur : sh run.sh logs guichet, puis sh run.sh restart guichet');
+    else if (e.guichet?.attente > 10000) p('guichet-plein', 'attention', `${nb(e.guichet.attente)} messages font la queue au guichet`, 'Ils arrivent plus vite que la base ne les écrit.', 'Regarder les requêtes en cours, ou prendre un serveur plus grand');
     const d = e.disque && e.disque.utilise / e.disque.total;
     if (d > 0.92) p('disque', 'urgent', `Le disque est plein à ${nb(d * 100)} %`, 'Une base sans place s\'arrête.', 'Agrandir le disque ou effacer de gros fichiers inutiles');
     else if (d > 0.85) p('disque', 'attention', `Le disque est plein à ${nb(d * 100)} %`, `${go(e.disque.total - e.disque.utilise)} libres.`, 'Prévoir de la place');

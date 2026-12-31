@@ -66,6 +66,7 @@ services:
       HOSTA_SAUVEGARDE_HEURES: ${HOSTA_SAUVEGARDE_HEURES:-1}
       HOSTA_ALERTE_URL: ${HOSTA_ALERTE_URL:-}
       HOSTA_BATTEMENT_URL: ${HOSTA_BATTEMENT_URL:-}
+      HOSTA_GUICHET_URL: http://guichet:4001
       POSTGRES_HOST: ${POSTGRES_HOST}
       POSTGRES_PORT: ${POSTGRES_PORT}
       POSTGRES_DB: ${POSTGRES_DB}
@@ -76,6 +77,40 @@ services:
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
     volumes:
       - ./sauvegardes:/sauvegardes
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Regroupe les messages avant de les écrire, et reçoit les paiements annoncés par Stripe.
+  guichet:
+    container_name: hosta-guichet
+    image: hosta-console:local
+    pull_policy: never
+    command: ["node", "guichet.mjs"]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4001/sante"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_JWKS: ${JWT_JWKS:-}
+      HOSTA_GUICHET_PAR_SECONDE: ${HOSTA_GUICHET_PAR_SECONDE:-20}
+      STRIPE_CLE_SECRETE: ${STRIPE_CLE_SECRETE:-}
+      STRIPE_SECRET_WEBHOOK: ${STRIPE_SECRET_WEBHOOK:-}
+      HOSTA_PAIEMENT_PRIX: ${HOSTA_PAIEMENT_PRIX:-}
+      HOSTA_PAIEMENT_RETOUR: ${HOSTA_PAIEMENT_RETOUR:-}
     depends_on:
       db:
         condition: service_healthy

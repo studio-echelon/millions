@@ -150,7 +150,55 @@ Dans la console, Tables puis Modèles. Les règles d'accès, les index et les li
 |---|---|
 | Commentaires | On écrit seulement sous son nom, 10 par minute au plus, et vous pouvez en masquer |
 | Messages privés | Seuls les membres lisent. On ouvre une conversation avec `rpc('ouvrir_conversation', { membres })` |
-| Abonnements | Chacun voit le sien. Seul votre serveur le change, avec `rpc('noter_paiement', …)`. Dans vos règles : `est_abonne()` |
+| Paiements et abonnements | Le livre de comptes, la formule de chacun et sa date de fin. Stripe le remplit par le guichet. Dans vos règles : `est_abonne()` |
+
+## Le guichet : messages en rafale et paiements
+
+Un petit service placé devant la base, sur la même adresse que l'API. Il lui faut les modèles Messages privés et Paiements.
+
+### Messages
+
+```js
+await fetch(`${API}/hosta/v1/messages`, { method: 'POST',
+  headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}` },
+  body: JSON.stringify({ conversation, texte, cle: crypto.randomUUID() }) })
+```
+
+- Les messages qui arrivent en même temps sont écrits ensemble. La réponse `201` ne part qu'une fois le paquet écrit sur le disque.
+- Gardez la même `cle` quand vous renvoyez : le message n'est jamais en double.
+- Si la base redémarre, les messages attendent jusqu'à 40 secondes. Au-delà, la réponse est `503` : renvoyez.
+- 20 messages par seconde et par personne, réglable avec `HOSTA_GUICHET_PAR_SECONDE`. On peut en envoyer jusqu'à 100 d'un coup, dans un tableau.
+
+Mesuré sur le banc du projet, avec 4 processeurs réservés aux vrais logiciels (PostgreSQL, API, Caddy) et écriture forcée sur le disque :
+
+| Essai | Voie habituelle | Guichet |
+|---|---|---|
+| 300 envois en même temps | 1 026 messages/s | 3 307 messages/s |
+| 1 000 envois en même temps | 797 messages/s | 2 808 messages/s |
+| Lire une conversation pendant 300 envois | 224 ms | 9 ms |
+
+- Un million de messages, un par un : 4 min 40 s, un million en base, aucun en double.
+- Base tuée net en pleine rafale : 18 906 messages envoyés, 18 906 en base, aucun en double, reprise en 21 s.
+- À 1 000 envois en même temps, environ 2 % des connexions sont refusées et doivent réessayer.
+- Pas mesuré : la diffusion en temps réel de ce volume aux autres visiteurs. Le frein par personne était levé pour l'essai.
+
+### Paiements avec Stripe
+
+1. Dans Stripe, créez vos prix, puis un webhook vers `https://api.exemple.fr/hosta/v1/stripe` avec les événements `checkout.session.*`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.funds_*` et `customer.subscription.*`.
+2. Dans `.env`, puis `sh run.sh recreate guichet` :
+
+| Ligne | Valeur |
+|---|---|
+| `STRIPE_CLE_SECRETE` | Une clé limitée. En lecture : Events, Prices, Charges, Subscriptions. En écriture : Checkout Sessions, Customer portal |
+| `STRIPE_SECRET_WEBHOOK` | Le secret du webhook, `whsec_…` |
+| `HOSTA_PAIEMENT_PRIX` | Vos prix et leur formule : `price_123:pro,price_456:equipe` |
+| `HOSTA_PAIEMENT_RETOUR` | La page où revenir : `https://www.exemple.fr/compte` |
+
+3. Dans votre site, `POST /hosta/v1/payer` avec `{ "prix": "price_123" }` rend l'adresse de la page de paiement, et `POST /hosta/v1/gerer` celle où changer de carte ou arrêter.
+
+Les cartes ne passent jamais par votre serveur : la page est celle de Stripe. Reçus, échecs, remboursements et litiges vont dans `paiements`, en centimes, une seule fois chacun, même si Stripe répète ou envoie dans le désordre. Toutes les heures et au démarrage, le guichet demande à Stripe ce qu'il aurait manqué. Ce n'est pas une comptabilité : factures et TVA restent chez Stripe.
+
+`evenements_stripe` garde les messages de Stripe tels quels, donc des noms et des courriels : effacez les anciens si vous n'en avez plus besoin.
 
 ## Vérifier la charge
 
@@ -173,7 +221,7 @@ node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/mod
 - Revenir à la minute près : on revient à la dernière sauvegarde, donc jusqu'à une heure en arrière.
 - Tenir debout si le serveur tombe : il n'y en a qu'un.
 - Plusieurs projets : une installation, un projet.
-- Encaisser les paiements : le modèle Abonnements garde qui a payé quoi, mais il faut relier Stripe ou un autre par une petite fonction.
+- Encaisser sans Stripe : c'est lui qui prend l'argent, avec sa commission. Pour un autre service, votre serveur appelle `noter_paiement`.
 - Les sauvegardes contiennent la base. Les fichiers envoyés partent avec `copie-externe.sh`.
 
 ## Essais

@@ -10,7 +10,7 @@ if [ "${2:-}" != --oui ]; then
 	read -r r
 	[ "$r" = oui ] || exit 1
 fi
-SERVICES="auth rest realtime storage functions supavisor console sauvegarde"
+SERVICES="auth rest realtime storage functions supavisor console guichet sauvegarde"
 exec 3<"$F" # gardé ouvert, même si la rotation l'efface entre-temps
 echo "Copie de l'état actuel, par sécurité"
 docker compose exec -T sauvegarde sh /sauvegarde.sh une </dev/null

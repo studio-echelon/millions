@@ -98,3 +98,7 @@ Renvoie le code comme à l'étape 3, puis `ssh SERVEUR 'sh /root/hosta-source/ou
 ## Dépanner
 
 Commence par `etat_du_serveur` (MCP), sinon `docker compose ps`. Lis les journaux du service en cause avant de redémarrer : `sh run.sh logs SERVICE`, puis `sh run.sh restart SERVICE`, depuis `/opt/hosta`.
+
+## Paiements et messages en nombre
+
+Lis « Le guichet » dans le README. L'utilisateur met lui-même ses clés Stripe dans `/opt/hosta/.env` : ne les demande pas et ne les affiche pas. Commence avec les clés de test de Stripe, fais un achat d'essai, puis vérifie `paiements` et `abonnements` avec `lire_sql`. Passe aux vraies clés seulement quand il le dit.

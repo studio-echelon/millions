@@ -8,6 +8,14 @@
 			}
 		}
 	}
+	# Le guichet : messages en rafale et paiements
+	handle /hosta/v1/* {
+		reverse_proxy guichet:4001 {
+			transport http {
+				keepalive_idle_conns_per_host 512
+			}
+		}
+	}
 	handle {
 		respond 404
 	}
