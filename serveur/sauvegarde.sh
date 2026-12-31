@@ -1,15 +1,22 @@
 #!/bin/sh
-# Une sauvegarde par jour, plus une à la demande de la console (fichier .demande).
+# Une sauvegarde toutes les TOUTES heures, plus une à la demande de la console (fichier .demande).
+# On garde les 24 dernières, puis la dernière de chaque jour pendant GARDER jours.
 cd /sauvegardes || exit 1
 umask 077
+trier() { # noms du plus récent au plus ancien ; affiche ceux à effacer
+	awk -v recentes="$1" -v jours="$GARDER" '{ j = substr($0, 6, 8); neuf = !(j in vu); if (neuf) { vu[j] = 1; n++ } if (NR > recentes && !(neuf && n <= jours)) print }'
+}
 sauver() {
+	debut=$(date +%s)
 	nom="base-$(date +%Y%m%d-%H%M%S).dump"
 	if pg_dump -Fc -Z 6 -f .encours 2>.journal && pg_restore -l .encours >/dev/null 2>>.journal; then
 		chown 1000:1000 .encours
 		mv .encours "$nom"
 		rm -f /sauvegardes/.erreur
-		# On ne garde que les plus récentes.
-		ls -1 | grep '^base-[0-9-]*\.dump$' | sort -r | tail -n +"$((GARDER + 1))" | while read -r vieux; do
+		recentes=24
+		# Disque presque plein : on se contente des 3 dernières et d'une par jour.
+		[ "$(df -P . | awk 'NR==2{print int($5)}')" -lt 80 ] || recentes=3
+		ls -1 | grep '^base-[0-9-]*\.dump$' | sort -r | trier "$recentes" | while read -r vieux; do
 			rm -f "/sauvegardes/${vieux:?}"
 		done
 		echo "Sauvegarde faite : $nom"
@@ -19,7 +26,11 @@ sauver() {
 		echo "Sauvegarde ratée" >&2
 		cat .erreur >&2
 	fi
-	date +%Y%m%d >.dernier-essai
+	# Une grosse base se sauvegarde moins souvent : jamais plus d'un douzième du temps.
+	fin=$(date +%s)
+	pause=$((TOUTES * 3600))
+	[ $(((fin - debut) * 12)) -le "$pause" ] || pause=$(((fin - debut) * 12))
+	echo $((debut + pause)) >.prochaine
 	rm -f /sauvegardes/.demande
 }
 if [ "${1:-}" = une ]; then
@@ -37,7 +48,7 @@ while :; do
 		sh /transfert.sh
 	elif [ -f .demande ]; then
 		sauver
-	elif [ "$(date +%H | sed 's/^0//')" -ge "$HEURE" ] && [ "$(cat .dernier-essai 2>/dev/null)" != "$(date +%Y%m%d)" ]; then
+	elif [ "$(date +%s)" -ge "$(cat .prochaine 2>/dev/null || echo 0)" ]; then
 		sauver
 	fi
 	sleep 5

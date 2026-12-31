@@ -103,6 +103,17 @@ function entree() {
       h('h1', null, 'Entrer'), h('input', { class: 'champ', type: 'password', name: 'm', placeholder: 'Mot de passe', 'aria-label': 'Mot de passe', autocomplete: 'current-password', required: true, autofocus: true }), err, h('button', { class: 'bt noir' }, 'Ouvrir la console'))));
 }
 
+/* ---------- veille ---------- */
+const GRAVITE = { urgent: ['ban', 'u'], attention: ['eye', 'a'], conseil: ['check', ''] };
+function veille(v) {
+  const l = v.problemes; const forts = l.filter((x) => x.gravite !== 'conseil').length;
+  return h('section', { class: 'bloc veille' }, h('h2', null, l.length ? (forts ? `${forts} chose${forts > 1 ? 's' : ''} à régler` : `${l.length} conseil${l.length > 1 ? 's' : ''}`) : 'Rien à signaler'),
+    h('p', { class: 'note' }, v.examine ? `Dernier passage ${depuis(new Date(v.examine))}. ${!v.alerte ? 'Personne n’est prévenu hors d’ici : ajoutez HOSTA_ALERTE_URL dans le .env' : v.alerte.ok ? 'Les alertes partent aussi dehors' : 'La dernière alerte n’est pas partie : vérifiez HOSTA_ALERTE_URL'}` : 'Premier passage dans quelques secondes'),
+    l.map((x) => h('details', { class: `ligne ${GRAVITE[x.gravite][1]}`, 'data-cle': x.cle, open: ouvertes.has(x.cle), ontoggle: (e) => { e.target.open ? ouvertes.add(x.cle) : ouvertes.delete(x.cle); } }, h('summary', null, h('span', { class: 'type' }, ic(GRAVITE[x.gravite][0])), h('b', null, x.titre), h('small', null, depuis(x.depuis))), h('p', null, x.detail), h('code', null, x.remede))),
+    v.journal.length > 0 && h('div', { class: 'journal' }, h('h3', null, 'Dernièrement'), v.journal.map((x) => h('div', null, h('small', null, quand(x.quand)), h('span', null, `${x.quoi === 'réglé' ? 'Réglé : ' : ''}${x.titre}`)))));
+}
+const ouvertes = new Set();
+
 /* ---------- vue d'ensemble ---------- */
 async function vue(pose, _, ici) {
   let avant = null; // valeurs déjà affichées : au rafraîchissement, seuls les nombres qui changent bougent
@@ -123,7 +134,8 @@ async function vue(pose, _, ici) {
       h('section', { class: 'cout' }, h('h2', null, 'Coût du mois'), e.cout ? [h('div', { class: 'chiffre' }, n1('prix', Number(ent)), h('sup', null, `,${dec} €`)), h('div', { class: 'jauge' }, barre), h('p', null, `sur ${nb(e.budget, 2)} € de budget`)] : h('p', null, 'Indiquez HOSTA_COUT_MENSUEL dans le fichier .env')),
       h('section', { class: 'quatre' }, g(e.comptes == null ? '–' : n1('comptes', e.comptes), '', 'Comptes'), g(e.base ? n1('tables', e.base.tables) : '–', '', 'Tables'), g(...poids(e.base?.taille), 'Dans la base'), g(e.base ? nb(e.base.connexions) : '–', e.base ? `/ ${e.base.connexions_max}` : '', 'Connexions')),
       h('section', { class: 'bloc charge' }, h('h2', null, 'Charge du serveur'), m('Mémoire', e.memoire.utilise / e.memoire.total, surGo(e.memoire)), m('Processeur', e.processeur.part, `${nb(e.processeur.part * 100)} % de ${e.processeur.coeurs} cœurs`), e.disque && m('Disque', e.disque.utilise / e.disque.total, surGo(e.disque))),
-      h('section', { class: 'sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), bt('Sauvegarder', 'archive', sauver))));
+      h('section', { class: 'sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), bt('Sauvegarder', 'archive', sauver)),
+      veille(e.veille)));
     avant = v2;
   };
   await dessine(); tic = setInterval(() => dessine().catch(() => {}), 10000);
@@ -140,11 +152,18 @@ alter table public.ma_table enable row level security;`;
 async function pageTables(pose, [schema, nom]) {
   const t = await api('GET', 'tables');
   const creer = bt('Nouvelle table', 'plus', () => { sessionStorage.sql = NOUVELLE; sessionStorage.ecriture = '1'; location.hash = '#/requetes'; }, 'noir');
-  if (!t.length) { pose(tete('Tables', creer), h('div', { class: 'bloc' }, vide('Pas encore de table', 'Créez la première, ou venez avec les vôtres, page Transfert'))); return; }
+  const modele = bt('Modèles', 'file', essaie(async () => {
+    const l = await api('GET', 'modeles');
+    const d = fenetre('Partir d’un modèle', h('div', { class: 'modeles' }, l.map((x) => h('section', null, h('h3', null, x.nom), h('p', null, x.texte), h('div', { class: 'boutons' },
+      bt(x.pose ? 'En place' : 'Créer', x.pose ? 'check' : 'plus', essaie(async () => { await api('POST', `modeles/${x.cle}`); d.close(); dire(`${x.nom} : tables créées`); location.hash = `#/tables/public/${x.tables[0]}`; va(); }), x.pose ? 'gris' : 'noir'),
+      bt('Voir le SQL', 'eye', () => { sessionStorage.sql = x.sql; d.close(); location.hash = '#/requetes'; }, 'gris'))))), { valider: 'Fermer', action: async () => {} });
+    d.classList.add('large'); for (const [i, x] of l.entries()) if (x.pose) d.querySelectorAll('.modeles .bt:first-child')[i].disabled = true;
+  }), 'gris');
+  if (!t.length) { pose(tete('Tables', modele, creer), h('div', { class: 'bloc' }, vide('Pas encore de table', 'Créez la première, ou venez avec les vôtres, page Transfert'))); return; }
   const active = t.find((x) => x.schema === schema && x.nom === nom) || t[0];
   const zone = h('div', { class: 'bloc feuille' });
   const menu = h('div', { class: 'bloc menu' }, t.map((x) => h('button', { type: 'button', 'aria-current': x === active ? 'true' : null, onclick: () => { location.hash = `#/tables/${u(x.schema)}/${u(x.nom)}`; } }, h('span', null, x.schema === 'public' ? x.nom : `${x.schema}.${x.nom}`), h('small', null, poidsT(x.taille)))));
-  pose(tete('Tables', creer), h('div', { class: 'deux' }, menu, zone));
+  pose(tete('Tables', modele, creer), h('div', { class: 'deux' }, menu, zone));
   await grille(zone, active);
 }
 function etatAcces(t) {

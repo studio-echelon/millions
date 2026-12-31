@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { repondreMcp } from './mcp.mjs';
 import { creerTransfert } from './transfert.mjs';
+import { creerVeille } from './veille.mjs';
 
 const E = process.env;
 const ICI = path.dirname(fileURLToPath(import.meta.url));
@@ -32,6 +33,7 @@ const conf = {
   budget: Number(E.HOSTA_BUDGET_MENSUEL || 30),
   mcp: E.HOSTA_MCP_JETON || '',
   mcpEcrit: E.HOSTA_MCP_ECRITURE === '1',
+  heures: Math.max(1, Number(E.HOSTA_SAUVEGARDE_HEURES) || 1),
   tailleMax: Number(E.HOSTA_FICHIER_MAX || 209715200),
 };
 if (conf.motDePasse.length < 12 || conf.secret.length < 32) {
@@ -169,7 +171,7 @@ async function etat() {
   if (base && base.connexions / base.connexions_max > 0.8) alertes.push('Trop de connexions à la base');
   if (s.erreur) alertes.push('La dernière sauvegarde a échoué');
   else if (!s.liste[0]) alertes.push('Aucune sauvegarde pour l’instant');
-  else if (Date.now() - s.liste[0].date > 36 * 3600e3) alertes.push('La dernière sauvegarde a plus d’un jour');
+  else if (Date.now() - s.liste[0].date > (conf.heures * 2 + 1) * 3600e3) alertes.push('Les sauvegardes ont pris du retard');
   return { services, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, cout: conf.cout, budget: conf.budget };
 }
 
@@ -287,6 +289,34 @@ async function decrire(schema, nom) {
   return { ...t, index, acces };
 }
 const transfert = creerTransfert({ dossier: conf.sauvegardes, stockage: conf.stockage, cle: conf.service, bassin, refuse });
+const veille = creerVeille({ dossier: conf.sauvegardes, etat, bassin, nom: conf.adresse || conf.nom, alerteUrl: E.HOSTA_ALERTE_URL, battementUrl: E.HOSTA_BATTEMENT_URL, heures: conf.heures, periode: Number(E.HOSTA_VEILLE_MS) || undefined });
+veille.demarrer();
+
+/* ---------- plan de la base et modèles ---------- */
+async function plan() {
+  const liste = await tables(); const un = (r) => r.rows[0].d;
+  const [colonnes, liens, regles, fonctions, declencheurs, enumerations] = await Promise.all([
+    bassin.query(`select coalesce(json_object_agg(t, c),'{}') d from (select n.nspname||'.'||c.relname t, json_agg(a.attname||' '||format_type(a.atttypid,a.atttypmod)||case when a.attnotnull then ' obligatoire' else '' end||coalesce(' = '||left(pg_get_expr(d.adbin,d.adrelid),120),'') order by a.attnum) c from pg_attribute a join pg_class c on c.oid=a.attrelid join pg_namespace n on n.oid=c.relnamespace left join pg_attrdef d on d.adrelid=c.oid and d.adnum=a.attnum where c.relkind in ('r','p','v','m') and a.attnum>0 and not a.attisdropped and n.nspname not in (${INTERNES}) and n.nspname !~ '^pg_' group by 1) x`),
+    bassin.query(`select coalesce(json_agg(k.conrelid::regclass::text||' : '||pg_get_constraintdef(k.oid) order by k.conrelid::regclass::text),'[]') d from pg_constraint k join pg_namespace n on n.oid=k.connamespace where k.contype in ('p','u','f') and n.nspname not in (${INTERNES}) and n.nspname !~ '^pg_'`),
+    bassin.query("select coalesce(json_agg(json_build_object('table',schemaname||'.'||tablename,'regle',policyname,'action',cmd,'roles',roles::text,'condition',qual,'verification',with_check) order by tablename, policyname),'[]') d from pg_policies where schemaname not in ('auth','storage','realtime','cron')"),
+    bassin.query(`select coalesce(json_agg(json_build_object('fonction',n.nspname||'.'||p.proname||'('||pg_get_function_identity_arguments(p.oid)||')','rend',pg_get_function_result(p.oid),'droits_du_proprietaire',p.prosecdef) order by p.proname),'[]') d from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and n.nspname not in (${INTERNES}) and n.nspname !~ '^pg_' and not exists(select from pg_depend d where d.objid=p.oid and d.deptype='e')`),
+    bassin.query(`select coalesce(json_agg(pg_get_triggerdef(t.oid) order by t.tgname),'[]') d from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname not in ('storage','realtime')`),
+    bassin.query("select coalesce(json_object_agg(t, v),'{}') d from (select n.nspname||'.'||y.typname t, json_agg(e.enumlabel order by e.enumsortorder) v from pg_enum e join pg_type y on y.oid=e.enumtypid join pg_namespace n on n.oid=y.typnamespace where n.nspname='public' group by 1) x"),
+  ]);
+  return { tables: liste.map((t) => ({ table: `${t.schema}.${t.nom}`, lignes_environ: t.lignes, ouverte_a_l_api: t.api, protegee_par_ligne: t.rls, regles: t.regles })), colonnes: un(colonnes), contraintes: un(liens), regles_d_acces: un(regles), fonctions: un(fonctions), declencheurs: un(declencheurs), enumerations: un(enumerations) };
+}
+const MODELES = { commentaires: ['Commentaires', 'Sous un article, un modèle 3D, un produit. Réponses, modération et limite anti-spam', ['commentaires']], messages: ['Messages privés', 'À deux ou en groupe, avec le « lu ». Seuls les membres les voient', ['conversations', 'participants', 'messages_prives']], abonnements: ['Abonnements', 'Formule, statut et fin. Personne ne peut s’abonner sans votre serveur', ['abonnements', 'evenements_paiement']] };
+async function modeles() {
+  const la = new Set((await tables()).filter((t) => t.schema === 'public').map((t) => t.nom));
+  return Promise.all(Object.entries(MODELES).map(async ([cle, [nom, texte, t]]) => ({ cle, nom, texte, tables: t, pose: t.every((x) => la.has(x)), sql: await fsp.readFile(path.join(ICI, 'modeles', `${cle}.sql`), 'utf8') })));
+}
+async function poserModele(cle) {
+  const m = Object.hasOwn(MODELES, cle) ? (await modeles()).find((x) => x.cle === cle) : refuse(404, 'Modèle inconnu.');
+  if (m.pose) refuse(409, 'Ce modèle est déjà en place.');
+  const c = await bassin.connect();
+  try { await c.query('begin'); await c.query(m.sql); await c.query("notify pgrst, 'reload schema'"); await c.query('commit'); } catch (e) { await c.query('rollback').catch(() => {}); if (e.code === '42P07') refuse(409, 'Une table du même nom existe déjà. Rien n’a été changé.'); throw e; } finally { c.release(); }
+  return { ok: true };
+}
 const demanderSauvegarde = async () => { await fsp.writeFile(path.join(conf.sauvegardes, '.demande'), new Date().toISOString()); return { ok: true }; };
 async function mcp(req, res) {
   if (!conf.mcp) refuse(404, 'L’accès MCP est coupé.');
@@ -295,7 +325,7 @@ async function mcp(req, res) {
   if (!egal(req.headers.authorization || '', `Bearer ${conf.mcp}`)) { note(ip); refuse(401, 'Jeton MCP incorrect.'); }
   echecs.delete(ip);
   if (req.method !== 'POST') { res.setHeader('allow', 'POST'); refuse(405, 'Utilisez POST.'); }
-  await repondreMcp(req, res, await corps(req), { etat, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, ecriture: conf.mcpEcrit });
+  await repondreMcp(req, res, await corps(req), { etat, bilan: veille.bilan, plan, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, ecriture: conf.mcpEcrit });
 }
 
 /* ---------- comptes et fichiers ---------- */
@@ -334,7 +364,9 @@ async function api(req, res, url) {
   if (!sessionValide(req)) refuse(401, 'Session terminée.');
   switch (r) {
     case 'POST sortie': res.setHeader('set-cookie', biscuit('', 0)); return { ok: true };
-    case 'GET etat': return etat();
+    case 'GET etat': return { ...await etat(), veille: veille.resume() };
+    case 'GET modeles': return modeles();
+    case 'POST modeles': return poserModele(p[1]);
     case 'GET tables': return p[1] ? lignes(p[1], p[2], q) : tables();
     case 'POST tables': case 'PATCH tables': case 'DELETE tables': return ecrireLigne(m, p[1], p[2], await corps(req));
     case 'POST acces': return acces(p[1], p[2], (await corps(req)).ouvrir === true);

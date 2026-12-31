@@ -11,7 +11,7 @@ const appel = async (c, name, a = {}) => { const r = await c.callTool({ name, ar
 before(async () => { [b, e] = await Promise.all([banc({ port: 4400 }), banc({ port: 4500, ecriture: true })]); });
 after(async () => { for (const c of clients) await c.close(); await Promise.all([b.fin(), e.fin()]); });
 
-test('outils proposés, sans écriture par défaut', async () => { const c = await client(b.url); assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ['etat_du_serveur', 'lister_tables', 'decrire_table', 'lire_sql', 'etat_du_transfert', 'sauvegarder']); });
+test('outils proposés, sans écriture par défaut', async () => { const c = await client(b.url); assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ['bilan', 'plan_de_la_base', 'etat_du_serveur', 'lister_tables', 'decrire_table', 'lire_sql', 'etat_du_transfert', 'sauvegarder']); });
 test('lecture', async () => {
   const c = await client(b.url); assert.equal((await appel(c, 'etat_du_serveur')).comptes, 248); assert.equal((await appel(c, 'lister_tables')).length, 4);
   const t = await appel(c, 'decrire_table', { table: 'scenes' }); assert.equal(t.acces[0].nom, 'lecture'); assert.equal(t.index.length, 1);
