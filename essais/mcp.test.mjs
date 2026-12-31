@@ -11,7 +11,7 @@ const appel = async (c, name, a = {}) => { const r = await c.callTool({ name, ar
 before(async () => { [b, e] = await Promise.all([banc({ port: 4400 }), banc({ port: 4500, ecriture: true })]); });
 after(async () => { for (const c of clients) await c.close(); await Promise.all([b.fin(), e.fin()]); });
 
-test('outils proposés, sans écriture par défaut', async () => { const c = await client(b.url); assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ['bilan', 'plan_de_la_base', 'etat_du_serveur', 'lister_tables', 'decrire_table', 'lire_sql', 'etat_du_transfert', 'sauvegarder']); });
+test('outils proposés, sans écriture par défaut', async () => { const c = await client(b.url); assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ['bilan', 'plan_de_la_base', 'etat_du_serveur', 'lister_tables', 'decrire_table', 'lire_sql', 'etat_du_transfert', 'sauvegarder', 'etat_du_doublon', 'rattraper_doublon', 'lister_commandes', 'lancer_commande', 'ajouter_commande']); });
 test('lecture', async () => {
   const c = await client(b.url); assert.equal((await appel(c, 'etat_du_serveur')).comptes, 248); assert.equal((await appel(c, 'lister_tables')).length, 4);
   const t = await appel(c, 'decrire_table', { table: 'scenes' }); assert.equal(t.acces[0].nom, 'lecture'); assert.equal(t.index.length, 1);
@@ -25,6 +25,15 @@ test('impossible d’écrire en lecture seule', async () => {
 });
 test('la lecture voit tout, même derrière la protection par ligne', async () => { const c = await client(b.url); assert.equal((await appel(c, 'lire_sql', { sql: 'select count(*) n from auth.users' })).lignes[0].n, '248'); assert.equal((await appel(c, 'lire_sql', { sql: 'select count(*) n from scenes' })).lignes[0].n, '40'); });
 test('écriture quand elle est permise', async () => { const c = await client(e.url); assert.equal((await appel(c, 'ecrire_sql', { sql: "insert into journal(quoi) values('claude')" })).total, 1); assert.equal((await appel(c, 'lire_sql', { sql: 'select count(*) n from journal' })).lignes[0].n, '2'); });
+test('commandes : lancer, ajouter, et les retrouver dans Claude', async () => {
+  const c = await client(b.url); const noms = async () => (await c.listPrompts()).prompts.map((p) => p.name); assert.ok((await noms()).includes('inscrits')); assert.equal((await appel(c, 'etat_du_doublon')).actif, false); assert.ok((await appel(c, 'rattraper_doublon')).erreur);
+  assert.equal((await appel(c, 'lancer_commande', { nom: 'inscrits' })).lignes.length, 14); assert.ok((await appel(c, 'lancer_commande', { nom: 'place' })).lignes.length > 3); assert.equal((await appel(c, 'lancer_commande', { nom: 'fichiers' })).total, 0);
+  assert.equal((await appel(c, 'lancer_commande', { nom: 'compte', valeur: 'p24@' })).total, 1); assert.match((await appel(c, 'lancer_commande', { nom: 'compte' })).erreur, /valeur/); assert.match((await appel(c, 'lancer_commande', { nom: 'compte', valeur: "x' or true --" })).total + '', /^0$/); assert.match((await appel(c, 'lancer_commande', { nom: 'revenus' })).erreur, /absente/);
+  const neuve = { nom: 'projets-de', description: 'Les projets d’un client', sql: 'select nom from projets where client = $1;' }; assert.ok((await appel(c, 'ajouter_commande', neuve)).ok); assert.equal((await appel(c, 'lancer_commande', { nom: 'projets-de', valeur: 'Lumen' })).total, 33);
+  const p = (await c.listPrompts()).prompts.find((x) => x.name === 'projets-de'); assert.equal(p.arguments[0].name, 'valeur'); assert.match((await c.getPrompt({ name: 'projets-de', arguments: { valeur: 'Lumen' } })).messages[0].content.text, /"Lumen"/);
+  for (const x of [neuve, { ...neuve, nom: 'bilan' }, { ...neuve, nom: 'Été !' }, { ...neuve, nom: 'casse', sql: 'delete from projets' }, { ...neuve, nom: 'casse', sql: 'select 1; drop table projets' }, { ...neuve, nom: 'casse', sql: 'select nimporte from quoi' }]) assert.ok((await appel(c, 'ajouter_commande', x)).erreur, x.nom + x.sql);
+  assert.equal((await appel(c, 'lancer_commande', { nom: 'place' })).erreur, undefined);
+});
 test('portes fermées', async () => {
   const p = (h, m = 'POST') => fetch(`${b.url}/mcp`, { method: m, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...h }, body: m === 'POST' ? '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' : undefined }).then((r) => r.status);
   assert.equal(await p({}), 401); assert.equal(await p({ authorization: `Bearer ${JETON}`, origin: 'https://mechant.fr' }), 403); assert.equal(await p({ authorization: `Bearer ${JETON}` }, 'GET'), 405); assert.equal(await p({ authorization: `Bearer ${JETON}` }), 200);

@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { repondreMcp } from './mcp.mjs';
 import { creerTransfert } from './transfert.mjs';
+import { creerDoublon } from './doublon.mjs';
+import { creerCommandes } from './commandes.mjs';
 import { creerActivite } from './activite.mjs';
 import { creerVeille } from './veille.mjs';
 
@@ -269,7 +271,7 @@ async function requete({ sql, ecriture }) {
 }
 
 /* ---------- accès MCP ---------- */
-async function requeteUnique({ sql, ecriture }) {
+async function requeteUnique({ sql, ecriture, valeurs }) {
   // La lecture passe par un utilisateur à part, créé par serveur/lecture.sql : « begin read only » seul laisse passer COPY TO PROGRAM.
   const qui = ecriture ? {} : { user: 'millions_lecture', password: conf.mcp };
   const c = new pg.Client({ ...connexion, ...qui, application_name: 'millions-mcp', statement_timeout: 20000, connectionTimeoutMillis: 4000 });
@@ -278,7 +280,7 @@ async function requeteUnique({ sql, ecriture }) {
   try {
     await c.query(ecriture ? 'begin' : 'begin read only');
     // Le mode étendu refuse plusieurs requêtes d'un coup : impossible de sortir de la lecture seule.
-    const r = await c.query({ text: sql, rowMode: 'array', queryMode: 'extended', types: { getTypeParser: () => (v) => v } });
+    const r = await c.query({ text: sql, values: valeurs, rowMode: 'array', queryMode: 'extended', types: { getTypeParser: () => (v) => v } });
     await c.query(ecriture ? 'commit' : 'rollback');
     const lignes = r.rows.slice(0, 200).map((l) => Object.fromEntries(l.map((v, i) => [r.fields[i].name, typeof v === 'string' ? v.slice(0, 2000) : v])));
     return { commande: r.command, total: r.rowCount, lignes };
@@ -301,8 +303,11 @@ async function decrire(schema, nom) {
   return { ...t, index, acces };
 }
 const transfert = creerTransfert({ dossier: conf.sauvegardes, stockage: conf.stockage, cle: conf.service, bassin, refuse });
+const doublon = creerDoublon({ dossier: conf.sauvegardes, secret: conf.secret, transfert, refuse });
+doublon.demarrer();
+const commandes = creerCommandes({ dossier: conf.sauvegardes, lire: (sql, valeurs) => requeteUnique({ sql, valeurs, ecriture: false }), refuse });
 const activite = creerActivite({ bassin, memoire, cpu: () => cpuPart, periode: Number(E.MILLIONS_ACTIVITE_MS) || 60000 });
-const veille = creerVeille({ dossier: conf.sauvegardes, etat, bassin, nom: conf.adresse || conf.nom, alerteUrl: E.MILLIONS_ALERTE_URL, battementUrl: E.MILLIONS_BATTEMENT_URL, heures: conf.heures, periode: Number(E.MILLIONS_VEILLE_MS) || undefined });
+const veille = creerVeille({ dossier: conf.sauvegardes, etat: async () => ({ ...await etat(), doublon: await doublon.resume() }), bassin, nom: conf.adresse || conf.nom, alerteUrl: E.MILLIONS_ALERTE_URL, battementUrl: E.MILLIONS_BATTEMENT_URL, heures: conf.heures, periode: Number(E.MILLIONS_VEILLE_MS) || undefined });
 veille.demarrer();
 
 /* ---------- plan de la base et modèles ---------- */
@@ -338,7 +343,7 @@ async function mcp(req, res) {
   if (!egal(req.headers.authorization || '', `Bearer ${conf.mcp}`)) { note(ip); refuse(401, 'Jeton MCP incorrect.'); }
   echecs.delete(ip);
   if (req.method !== 'POST') { res.setHeader('allow', 'POST'); refuse(405, 'Utilisez POST.'); }
-  await repondreMcp(req, res, await corps(req), { etat, bilan: veille.bilan, plan, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, ecriture: conf.mcpEcrit });
+  await repondreMcp(req, res, await corps(req), { etat, bilan: veille.bilan, plan, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, doublon, commandes, ecriture: conf.mcpEcrit });
 }
 
 /* ---------- comptes et fichiers ---------- */
@@ -417,6 +422,12 @@ async function api(req, res, url) {
     case 'POST sauvegardes': return demanderSauvegarde();
     case 'GET transfert': return transfert.etat();
     case 'POST transfert': return transfert.lancer(await corps(req, 20000));
+    case 'GET doublon': return doublon.resume();
+    case 'POST doublon': return p[1] === 'maintenant' ? doublon.maintenant() : doublon.commencer(await corps(req, 20000));
+    case 'DELETE doublon': return doublon.arreter();
+    case 'GET commandes': return { mcp: !!conf.mcp, commandes: await commandes.liste() };
+    case 'POST commandes': return p[1] ? commandes.lancer(p[1], (await corps(req)).valeur) : commandes.ajouter(await corps(req));
+    case 'DELETE commandes': return commandes.retirer(p[1]);
     case 'GET branchement': return { adresse: conf.adresse, studio: conf.studio, clePublique: conf.clePublique, mcp: !!conf.mcp, mcpEcrit: conf.mcpEcrit };
     case 'POST branchement': return p[1] === 'mcp' ? { jeton: conf.mcp } : { cleSecrete: conf.cleSecrete };
     default: return refuse(404, 'Page inconnue.');

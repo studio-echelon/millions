@@ -85,6 +85,12 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
     if (e.memoire.utilise / e.memoire.total > 0.9) p('memoire', 'attention', 'La mémoire est presque pleine', `${go(e.memoire.utilise)} sur ${go(e.memoire.total)}.`, 'Regarder docker stats, ou prendre un serveur plus grand');
     if (e.processeur.part > 0.9) p('processeur', 'attention', 'Le processeur est au maximum', 'Les réponses ralentissent.', 'Chercher la requête ou le service en cause');
     if (e.base && e.base.connexions / e.base.connexions_max > 0.8) p('connexions', 'attention', 'Presque plus de connexions à la base', `${e.base.connexions} sur ${e.base.connexions_max}.`, 'Faire passer vos serveurs par le port 6543');
+    const w = e.doublon;
+    if (w?.actif) {
+      const age = Date.now() - new Date(w.dernierBon || w.depuis); const ecarts = (w.dernier?.tables || []).filter((t) => t.absentes || t.note);
+      if (age > Math.max(3 * w.minutes * 60000, H)) p('doublon', 'attention', 'Le doublon avec Supabase est en retard', `${w.dernierBon ? `Dernier passage réussi il y a ${nb(age / H)} h` : 'Aucun passage réussi'}${w.dernier?.message ? ` : ${w.dernier.message}` : ''}.`, 'Ouvrir la page Transfert. Si le mot de passe Supabase a changé, arrêter puis relancer le doublon');
+      else if (ecarts.length) p('doublon-ecart', 'attention', `Le doublon diffère de Supabase dans ${nb(ecarts.length)} table${ecarts.length > 1 ? 's' : ''}`, ecarts.slice(0, 5).map((t) => t.nom).join(', '), 'Ouvrir la page Transfert pour voir pourquoi, avant de basculer un site');
+    }
     if (ext.erreur) p('sauvegarde', 'urgent', 'La dernière sauvegarde a échoué', ext.erreur, 'Vérifier la place sur le disque, puis relancer une sauvegarde');
     else if (!e.sauvegarde) p('sauvegarde', 'attention', 'Aucune sauvegarde', 'Rien à remettre en cas de problème.', 'Lancer une sauvegarde');
     else if (Date.now() - new Date(e.sauvegarde.date) > (heures * 2 + 1) * H) p('sauvegarde', 'attention', 'Les sauvegardes ont pris du retard', `La dernière date de ${nb((Date.now() - new Date(e.sauvegarde.date)) / H)} heures.`, 'Regarder sh run.sh logs sauvegarde');
@@ -138,6 +144,7 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
       examine_le: new Date(dernier).toISOString(), controles_de_la_base_complets: !!e.base && !fondCasse, problemes: l,
       derniers_evenements: m.journal.slice(0, 30), sur_24_heures: evolution(1), sur_7_jours: evolution(7),
       serveur: { services: e.services.map((s) => ({ nom: s.nom, ok: s.ok })), memoire: `${go(e.memoire.utilise)} sur ${go(e.memoire.total)}`, disque: e.disque && `${go(e.disque.utilise)} sur ${go(e.disque.total)}`, processeur: `${nb(e.processeur.part * 100)} % de ${e.processeur.coeurs} cœurs`, comptes: e.comptes, base: e.base && go(e.base.taille), connexions: e.base && `${e.base.connexions} sur ${e.base.connexions_max}`, derniere_sauvegarde: e.sauvegarde?.date ?? null },
+      doublon_avec_supabase: e.doublon?.actif ? { a_jour_au: e.doublon.dernierBon, identique: e.doublon.identique, toutes_les_minutes: e.doublon.minutes } : 'arrêté',
       alertes_envoyees: alerteUrl ? m.envoi || 'Branchées, aucune envoyée' : 'Non branchées : MILLIONS_ALERTE_URL est vide, personne n\'est prévenu hors de la console',
     };
   }

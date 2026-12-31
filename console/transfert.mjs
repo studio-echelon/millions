@@ -28,7 +28,7 @@ export function creerTransfert({ dossier, stockage, cle, bassin, refuse }) {
     const [etape, fait, total, message] = e.trimEnd().split('\x1f'); const fini = etape === 'ok' || etape === 'erreur';
     return {
       etape, fait: Number(fait), total: Number(total), message, enCours: occupe || !fini,
-      tables: fini ? t.split('\n').filter(Boolean).map((l) => { const [nom, lues, absentes, note] = l.split('\x1f'); return { nom, lues: Number(lues), absentes: Number(absentes), note }; }) : [],
+      tables: fini ? t.split('\n').filter(Boolean).map((l) => { const [nom, lues, absentes, note, plus, recues] = l.split('\x1f'); return { nom, lues: Number(lues), absentes: Number(absentes), note, plus: Number(plus) || 0, recues: Number(recues) || 0 }; }) : [],
       remarques: fini ? r.split('\n').filter(Boolean).slice(0, 50) : [], fichiers,
     };
   }
@@ -56,7 +56,8 @@ export function creerTransfert({ dossier, stockage, cle, bassin, refuse }) {
     await pose({ ...bilan, etat: 'fini' });
   }
 
-  async function lancer(d) {
+  /** suivi : « doublon » ou « copie » quand c'est le doublon qui lance, avec fini(etat) à la fin. neuf : oublier les passages d'avant. */
+  async function lancer(d, { suivi = null, neuf = false, fini } = {}) {
     if (occupe || (await etat()).enCours) refuse(409, 'Un transfert est déjà en cours.');
     const b = decoupe(d.base); if (!b) refuse(400, 'Cette adresse n’est pas complète. Elle commence par postgresql:// et se copie dans Supabase, bouton Connect, Session pooler.');
     if (/^\[.*\]$/.test(b.mdp)) refuse(400, 'Remplacez [YOUR-PASSWORD] par le mot de passe de la base.');
@@ -74,9 +75,9 @@ export function creerTransfert({ dossier, stockage, cle, bassin, refuse }) {
         if (!r?.ok) refuse(400, r ? 'Supabase refuse cette clé secrète.' : 'L’adresse du projet ne répond pas.');
       }
       await pose(d.cle ? { etat: 'attente' } : { etat: 'sans' });
-      await fsp.rm(F('.transfert-etat'), { force: true });
-      await fsp.writeFile(F('.tmp-transfert'), `${[d.garder ? 'garder' : 'maj', b.hote, b.port, b.utilisateur, b.mdp, b.base].join('\n')}\n`, { mode: 0o600 }); await fsp.rename(F('.tmp-transfert'), F('.transfert'));
-      suite(a, d).catch(async (e) => { console.error('Transfert des fichiers :', e.message); await pose({ etat: 'rate', message: e.message }); }).finally(() => { occupe = false; });
+      await fsp.rm(F('.transfert-etat'), { force: true }); if (neuf) await fsp.rm(F('.doublon-tables'), { force: true });
+      await fsp.writeFile(F('.tmp-transfert'), `${[suivi || (d.garder ? 'garder' : 'maj'), b.hote, b.port, b.utilisateur, b.mdp, b.base].join('\n')}\n`, { mode: 0o600 }); await fsp.rename(F('.tmp-transfert'), F('.transfert'));
+      suite(a, d).catch(async (e) => { console.error('Transfert des fichiers :', e.message); await pose({ etat: 'rate', message: e.message }); }).finally(async () => { occupe = false; await fini?.(await etat()); }).catch((e) => console.error('Fin du transfert :', e.message));
     } catch (e) { occupe = false; throw e; }
     return { ok: true };
   }

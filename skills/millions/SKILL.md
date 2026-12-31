@@ -78,6 +78,14 @@ Studio, le tableau de bord de Supabase, est sur `https://studio.DOMAINE`. Ses ac
 
 Dis aussi ce qui reste : les alertes hors de la console (`MILLIONS_ALERTE_URL` du `.env`, webhook Discord, Slack ou ntfy : la personne colle l'adresse elle-même), les courriels (lignes `SMTP_` du `.env`, sinon pas de mot de passe oublié) et la copie des sauvegardes ailleurs (`millions/outils/copie-externe.sh`).
 
+## Garder Supabase et Millions en doublon
+
+C'est la meilleure façon de commencer : les sites restent sur Supabase, Millions suit et prouve qu'il a la même chose. Ça se lance dans la console, page **Transfert**, « En doublon », parce que l'accès à Supabase se tape là. Explique :
+- Supabase est seulement lu, et seulement les lignes changées, pour ne pas user son trafic ;
+- une ligne effacée là-bas reste ici et se voit dans « En plus ici », sauf avec « Effacer aussi ici » ;
+- **avant de basculer un site** : rattraper (`rattraper_doublon`), vérifier avec `etat_du_doublon` que c'est pareil, puis arrêter le doublon. Sinon Supabase écrase ce que le site écrit dans Millions ;
+- un type de colonne ou une règle changés là-bas ne suivent pas. Les ajouts de tables et de colonnes suivent.
+
 ## Transférer un projet Supabase
 
 Le transfert se lance dans la console, page **Transfert**, parce qu'il demande le mot de passe de la base. Envoie l'utilisateur là-bas et explique :

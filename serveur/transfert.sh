@@ -2,6 +2,7 @@
 # Copie une base Supabase vers celle-ci. Lancé par sauvegarde.sh quand la console dépose le fichier .transfert.
 # L'ancienne base est seulement lue. Ici, rien n'est supprimé : on ajoute, et on met à jour les lignes de même clé.
 # Peut être relancé autant de fois qu'on veut.
+# Première ligne de .transfert : maj, garder, doublon (ne prend que ce qui a changé, puis compare) ou copie (doublon qui efface aussi).
 cd /sauvegardes || exit 1
 umask 077
 export LC_ALL=C PGCLIENTENCODING=UTF8
@@ -11,8 +12,9 @@ rm -f /sauvegardes/.transfert
 T=$(mktemp -d)
 trap 'rm -rf "${T:?}"' EXIT
 
+dit() { printf '%s\n' "$1"; } # « echo » de certains shells s'arrête à \c
 ancienne() { PGHOST="$H" PGPORT="$P" PGUSER="$N" PGPASSWORD="$M" PGDATABASE="$B" PGSSLMODE="${TRANSFERT_SSL:-require}" PGCONNECT_TIMEOUT=15 "$@"; }
-lire() { printf 'set default_transaction_read_only = on;\n%s;\n' "$1" | ancienne psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f -; }
+lire() { printf 'set default_transaction_read_only = on; set statement_timeout = 0;\n%s;\n' "$1" | ancienne psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f -; }
 ecrire() { psql -Xq -v VERBOSITY=verbose "$@"; } # continue après une erreur, le tri se fait dans remarques
 publie() { chown 1000:1000 "$1" && mv "$1" "$2"; }
 etat() { printf '%s\037%s\037%s\037%s\n' "$1" "$2" "$3" "$4" >.te && publie .te .transfert-etat; }
@@ -27,8 +29,11 @@ AMOI="n.nspname not in ($LISTE) and n.nspname not like 'pg\\_%'"
 
 rm -f /sauvegardes/.transfert-tables
 : >.tr
+SUIVI=
+case "$MODE" in doublon | copie) SUIVI=oui ;; esac
 etat sauvegarde 0 0 ''
-sh "${SAUVEGARDE:-/sauvegarde.sh}" une >/dev/null 2>&1 || rate "La sauvegarde de départ a raté, rien n'a été touché."
+# En doublon, les sauvegardes régulières suffisent après le premier passage.
+[ -n "$SUIVI" ] && [ -f .doublon-tables ] || sh "${SAUVEGARDE:-/sauvegarde.sh}" une >/dev/null 2>&1 || rate "La sauvegarde de départ a raté, rien n'a été touché."
 
 etat structure 0 0 ''
 {
@@ -63,7 +68,8 @@ select format('%I.%I', s, t), max(oid) is not null,
   case when count(*) filter (where cle) = max(ncle) and max(ncle) > 0 then string_agg(format('t.%I=_h.%I', c, c), ' and ' order by n) filter (where cle) end,
   string_agg(format('%I=_h.%I', c, c), ',' order by n) filter (where not cle and attidentity = ''),
   string_agg(format('t.%I', c), ',' order by n) filter (where attidentity is not null),
-  string_agg(format('_h.%I', c), ',' order by n) filter (where attidentity is not null)
+  string_agg(format('_h.%I', c), ',' order by n) filter (where attidentity is not null),
+  string_agg(quote_ident(c), ',' order by n) filter (where cle)
 from k group by s, t order by s <> 'auth', s <> 'storage', s, t;
 S
 psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f "$T/plan.sql" <"$T/colonnes" >"$T/plan" 2>"$T/err" || rate "$(cat "$T/err")"
@@ -73,31 +79,133 @@ fait=0
 : >.tt
 verse() { # verse maj|garder : une table, dans une seule transaction
 	{
-		echo 'begin; set local session_replication_role = replica;'
-		echo "create temp table _h on commit drop as select $cols from $table with no data;"
-		echo '\copy _h from pstdin'
-		echo 'analyze _h;'
+		dit 'begin; set local session_replication_role = replica;'
+		dit "create temp table _h on commit drop as select $cols from $table with no data;"
+		dit '\copy _h from pstdin'
+		dit 'analyze _h;'
 		if [ -n "$cle" ]; then
-			[ "$1" = maj ] && [ -n "$sets" ] && echo "update $table t set $sets from _h where $cle;"
-			echo "insert into $table ($cols) overriding system value select $cols from _h on conflict do nothing;"
-			echo "select (select count(*) from _h), (select count(*) from _h where not exists (select 1 from $table t where $cle));"
+			[ "$1" = maj ] && [ -n "$sets" ] && dit "update $table t set $sets from _h where $cle;"
+			dit "insert into $table ($cols) overriding system value select $cols from _h on conflict do nothing;"
+			dit "select (select count(*) from _h), (select count(*) from _h where not exists (select 1 from $table t where $cle));"
 		else
-			echo "insert into $table ($cols) overriding system value select $cols from _h where not exists (select 1 from $table t where row($tcols)::text = row($hcols)::text);"
-			echo "select (select count(*) from _h), (select count(*) from _h where not exists (select 1 from $table t where row($tcols)::text = row($hcols)::text));"
+			dit "insert into $table ($cols) overriding system value select $cols from _h where not exists (select 1 from $table t where row($tcols)::text = row($hcols)::text);"
+			dit "select (select count(*) from _h), (select count(*) from _h where not exists (select 1 from $table t where row($tcols)::text = row($hcols)::text));"
 		fi
-		echo 'commit;'
+		dit 'commit;'
 	} >"$T/verse.sql"
 	rm -f "$T/coupe"
 	{ lire "copy (select $cols from only $table) to stdout" 2>"$T/err-lire" || : >"$T/coupe"; } | psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f "$T/verse.sql" >"$T/compte" 2>"$T/err" || return 1
 	[ ! -f "$T/coupe" ] || { cp "$T/err-lire" "$T/err"; return 1; }
 }
-while IFS="$US" read -r table ici cols cle sets tcols hcols <&4; do
+# --- Le doublon ---
+# Même écriture des dates et des nombres des deux côtés, sinon les empreintes ne se comparent pas.
+FORMES="set statement_timeout = 0; set timezone = 'UTC'; set datestyle = 'ISO, MDY'; set intervalstyle = 'postgres'; set extra_float_digits = 1; set bytea_output = 'hex';"
+source_sql() { # l'empreinte de la table et ses lignes, prises au même instant
+	dit "set default_transaction_read_only = on; $FORMES begin isolation level repeatable read;"
+	dit "select txid_snapshot_xmin(txid_current_snapshot()), count(*), coalesce(sum(hashtextextended(row($cols)::text, 0)), 0) from only $table;"
+	case "$1" in
+	delta) dit "copy (select $cols from only $table where age(xmin) <= age('$((vxmin % 4294967296))'::xid)) to stdout;" ;;
+	cles) dit "copy (select $kcols from only $table) to stdout;" ;;
+	*) dit "copy (select $cols from only $table) to stdout;" ;;
+	esac
+	dit 'commit;'
+}
+ici_sql() { # $1 = delta|cles|tout, $2 = sansmaj ; nla et hla viennent de l'autre côté
+	prend=$cols
+	[ "$1" != cles ] || prend=$kcols
+	dit "$FORMES begin; set local session_replication_role = replica;"
+	dit "create temp table _h on commit drop as select $prend from $table with no data;"
+	dit '\copy _h from pstdin'
+	dit 'analyze _h;'
+	# On n'efface que si la liste est arrivée entière, et jamais une grosse part d'un coup : un projet vidé par erreur ne vide pas sa copie.
+	if [ -n "$cle" ] && [ "$1" != delta ] && [ -n "$efface" ]; then
+		dit "create temp table _x on commit drop as select (select count(*) from _h) = $nla and count(*) filter (where p) <= greatest(50, count(*) * 0.2) ok from (select _h.ctid is null p from $table t left join _h on $cle) q;"
+		dit "delete from $table t where (select ok from _x) and not exists (select 1 from _h where $cle);"
+	elif [ -z "$cle" ] && [ -n "$efface" ]; then
+		dit "create temp table _x on commit drop as select (select count(*) from _h) = $nla and count(*) - $nla <= greatest(50, count(*) * 0.2) ok from $table;"
+		dit "delete from $table where (select ok from _x);"
+	fi
+	if [ -n "$cle" ]; then
+		if [ "$1" != cles ]; then
+			[ -n "$sets" ] && [ "${2:-}" != sansmaj ] && dit "update $table t set $sets from _h where $cle and row($tcols)::text is distinct from row($hcols)::text;"
+			dit "insert into $table ($cols) overriding system value select $cols from _h on conflict do nothing;"
+		fi
+		# Une jointure, pas un « exists » dans la liste : lui relirait tout _h pour chaque ligne.
+		dedans='false k' jointure=
+		[ "$1" = delta ] || { dedans='_h.ctid is not null k'; jointure="left join _h on $cle"; }
+		dit "select (select count(*) from _h), (select count(*) from _h where not exists (select 1 from $table t where $cle)), count(*) - $nla, coalesce(sum(x), 0) - ($hla), count(*) filter (where k) = $nla and coalesce(sum(x) filter (where k), 0) = $hla from (select hashtextextended(row($tcols)::text, 0) x, $dedans from $table t $jointure) q;"
+	else
+		# Sans clé, deux lignes identiques comptent pour deux.
+		dit "insert into $table ($cols) overriding system value select $cols from (select $hcols, row($hcols)::text _z_, row_number() over (partition by row($hcols)::text) _r_ from _h) a left join (select row($tcols)::text _z_, count(*) _n_ from $table t group by 1) b using (_z_) where _r_ > coalesce(_n_, 0);"
+		dit "with a as (select row($hcols)::text z, count(*) n from _h group by 1), b as (select row($tcols)::text z, count(*) n, sum(hashtextextended(row($tcols)::text, 0)) x from $table t group by 1), m as (select coalesce(sum(greatest(a.n - coalesce(b.n, 0), 0)), 0) m from a left join b using (z)) select (select count(*) from _h), m, (select coalesce(sum(n), 0) from b) - $nla, (select coalesce(sum(x), 0) from b) - ($hla), m = 0 from m;"
+	fi
+	dit 'commit;'
+}
+tour() {
+	rm -f "$T/coupe" "$T/compte"
+	{ source_sql "$1" | ancienne psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f - 2>"$T/err-lire" || : >"$T/coupe"; } | {
+		IFS="$US" read -r neuf nla hla || exit 1
+		printf '%s\037%s\n' "$neuf" "$nla" >"$T/tete"
+		ici_sql "$@" >"$T/verse.sql"
+		psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f "$T/verse.sql" >"$T/compte" 2>"$T/err"
+	} || { [ ! -f "$T/coupe" ] || cp "$T/err-lire" "$T/err"; return 1; }
+	[ ! -f "$T/coupe" ] || { cp "$T/err-lire" "$T/err"; return 1; }
+	IFS="$US" read -r neuf nla <"$T/tete"
+	IFS="$US" read -r r absentes dn dh bon <"$T/compte" || return 1
+	recues=$((recues + r))
+}
+suivre() { # met une table à jour en lisant le moins possible, puis prouve que les deux côtés sont pareils
+	sig="$(NOM="$table" awk -F "$US" '$1 == ENVIRON["NOM"] { print $2 }' "$T/signes")/$(dit "$cols" | cksum | cut -d' ' -f1)"
+	vsig= vxmin= vdn= vdh= vabs= vn= vnote= vquand=0
+	if [ -f .doublon-tables ]; then
+		NOM="$table" awk -F "$US" '$1 == ENVIRON["NOM"]' .doublon-tables >"$T/avant"
+		IFS="$US" read -r _ vsig vxmin vdn vdh vabs vn vnote vquand <"$T/avant" || vquand=0
+	fi
+	maintenant=$(date +%s)
+	recues=0
+	# Rien n'a bougé là-bas : on ne lit rien. Une fois par jour, on compare quand même.
+	if [ -n "$vsig" ] && [ "$vsig" = "$sig" ] && [ "${sig#/}" = "$sig" ] && [ $((maintenant - vquand)) -lt 86400 ]; then
+		cat "$T/avant" >>.td
+		compte="$vn$US$vabs" plus=$vdn note=$vnote
+		return 0
+	fi
+	efface=
+	case "$MODE $table" in 'copie auth.'* | 'copie storage.'*) ;; copie*) efface=oui ;; esac
+	bon=f
+	if [ -n "$cle" ] && [ -n "$vxmin" ] && tour delta; then
+		if [ "$dn$US$dh" = "0${US}0" ]; then
+			bon=t
+		elif [ "$dn$US$dh" = "$vdn$US$vdh" ]; then
+			bon=t absentes=$vabs note=$vnote
+		else
+			tour cles || bon=f
+		fi
+	fi
+	if [ "$bon" != t ] && ! tour tout; then
+		tour tout sansmaj || return 1
+		note='lignes déjà ici laissées telles quelles'
+	fi
+	if [ "$bon" != t ] && [ "$absentes" = 0 ] && [ -z "$note" ]; then note='contenu différent des deux côtés'; fi
+	if [ "$bon" = t ] && [ "$dn" -gt 0 ] && [ -n "$efface" ]; then note="$dn lignes effacées d'un coup là-bas, gardées ici par prudence"; fi
+	compte="$nla$US$absentes" plus=$dn
+	printf '%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n' "$table" "$sig" "$neuf" "$dn" "$dh" "$absentes" "$nla" "$note" "$maintenant" >>.td
+}
+bouge=oui
+if [ -n "$SUIVI" ]; then
+	bouge=
+	: >.td
+	lire "select format('%I.%I', n.nspname, c.relname), concat_ws(',', pg_stat_get_tuples_inserted(c.oid), pg_stat_get_tuples_updated(c.oid), pg_stat_get_tuples_deleted(c.oid), pg_relation_filenode(c.oid), (select extract(epoch from stats_reset) from pg_stat_database where datname = current_database()), extract(epoch from pg_postmaster_start_time())) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r'" >"$T/signes" 2>"$T/err" || rate "$(cat "$T/err")"
+fi
+
+while IFS="$US" read -r table ici cols cle sets tcols hcols kcols <&4; do
 	etat donnees "$fait" "$total" "$table"
-	note=
+	note= plus=0 recues=0
 	if [ "$ici" != t ]; then
 		compte="0${US}0"
 		note="absente ici, sa structure n'a pas pu être créée"
-	elif verse "$MODE"; then
+	elif [ -n "$SUIVI" ] && suivre; then
+		[ "$recues" = 0 ] || bouge=oui
+	elif [ -z "$SUIVI" ] && verse "$MODE"; then
 		compte=$(cat "$T/compte")
 	elif [ "$MODE" = maj ] && verse garder; then
 		compte=$(cat "$T/compte")
@@ -107,7 +215,7 @@ while IFS="$US" read -r table ici cols cle sets tcols hcols <&4; do
 		note=$(grep -m1 -E 'ERROR|error|FATAL' "$T/err" | sed 's/^.*ERROR: *//' | tr '\037' ' ' | cut -c1-300)
 		note="échec : ${note:-lecture interrompue}"
 	fi
-	printf '%s\037%s\037%s\n' "$table" "$compte" "$note" >>.tt
+	printf '%s\037%s\037%s\037%s\037%s\n' "$table" "$compte" "$note" "$plus" "$recues" >>.tt
 	fait=$((fait + 1))
 done 4<"$T/plan"
 
@@ -116,11 +224,13 @@ etat finition "$total" "$total" ''
 	echo 'set client_min_messages = error;'
 	# Les compteurs avancent, jamais en arrière.
 	lire "select format('select setval(%L, greatest(%s, (select last_value from %I.%I)));', quote_ident(n.nspname) || '.' || quote_ident(s.sequencename), s.last_value, n.nspname, s.sequencename) from pg_sequences s join pg_namespace n on n.nspname = s.schemaname where s.last_value is not null and $AMOI" 2>/dev/null
-	psql -XqAt -c "select format('refresh materialized view %I.%I;', n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'm' and $AMOI"
-	echo "analyze; notify pgrst, 'reload schema';"
+	[ -z "$bouge" ] || psql -XqAt -c "select format('refresh materialized view %I.%I;', n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'm' and $AMOI"
+	[ -z "$bouge" ] || echo 'analyze;'
+	echo "notify pgrst, 'reload schema';"
 } >"$T/fin.sql"
 ecrire -f "$T/fin.sql" >/dev/null 2>"$T/err"
 remarques "$T/err"
+[ -z "$SUIVI" ] || publie .td .doublon-tables
 publie .tt .transfert-tables
 publie .tr .transfert-remarques
 etat ok "$total" "$total" ''

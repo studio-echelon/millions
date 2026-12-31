@@ -3,26 +3,29 @@
 import { test, before, after } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import { execFileSync, spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { banc } from './banc.mjs';
 const BIN = process.env.PG_BIN; const skip = BIN ? false : 'PG_BIN absent'; const ICI = path.dirname(fileURLToPath(import.meta.url)); const WIN = process.platform === 'win32';
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'millions-src-')); const D = path.join(tmp, 'pg'); const PORT = 4651; const MDP = 'p@ss/mot:%2'; let b; let web; let biscuit;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'millions-src-')); const D = path.join(tmp, 'pg'); const PORT = Number(process.env.PORT_ESSAI) || 4651; const MDP = 'p@ss/mot:%2'; let b; let web; let biscuit;
 const exe = (n, a, env = {}, input) => execFileSync(path.join(BIN, n), a, { env: { ...process.env, ...env }, input, encoding: 'utf8', stdio: n === 'pg_ctl' ? 'ignore' : 'pipe' })?.replaceAll('\r', '');
 const src = (sql) => exe('psql', ['-XqAt', '-v', 'ON_ERROR_STOP=1'], { PGHOST: 'localhost', PGPORT: PORT, PGUSER: 'postgres', PGPASSWORD: MDP, PGDATABASE: 'postgres' }, sql).trim();
 const ici = (sql) => exe('psql', ['-XqAt', '-v', 'ON_ERROR_STOP=1'], { PGHOST: 'localhost', PGPORT: b.pg, PGUSER: 'postgres', PGPASSWORD: 'essai', PGDATABASE: 'postgres' }, sql).trim();
 const api = async (m, p, d) => { const r = await fetch(`${b.url}/api/${p}`, { method: m, headers: { 'x-millions': '1', cookie: biscuit }, body: d && JSON.stringify(d) }); if (p === 'entree') biscuit = r.headers.get('set-cookie').split(';')[0]; return { s: r.status, d: await r.json() }; };
-const demande = (plus = {}) => ({ base: `postgresql://postgres:${MDP}@localhost:${PORT}/postgres`, cle: 'cle-src', adresse: 'http://localhost:4652', ...plus });
+const demande = (plus = {}) => ({ base: `postgresql://postgres:${MDP}@localhost:${PORT}/postgres`, cle: 'cle-src', adresse: `http://localhost:${PORT + 1}`, ...plus });
 // Le rôle du conteneur sauvegarde : attendre la demande, puis lancer le script.
 async function transfere(plus) {
   const r = await api('POST', 'transfert', demande(plus)); assert.equal(r.s, 200, JSON.stringify(r.d)); assert.equal((await api('POST', 'transfert', demande())).s, 409);
+  return joue();
+}
+async function joue() {
   const u = (p) => (WIN ? p.replaceAll('\\', '/').replace(/^([A-Z]):/i, (_, l) => `/${l.toLowerCase()}`) : p); const cales = path.join(tmp, 'cales'); fs.mkdirSync(cales, { recursive: true });
   // chown n'a pas de sens ici, et psql ajoute des retours chariot sous Windows.
   fs.writeFileSync(path.join(cales, 'chown'), '#!/bin/sh\n', { mode: 0o755 }); fs.writeFileSync(path.join(cales, 'sauve.sh'), 'echo faite >>sauvegarde-faite\n');
   if (WIN) for (const n of ['psql', 'pg_dump']) fs.writeFileSync(path.join(cales, n), `#!/bin/bash\nset -o pipefail\n"${u(BIN)}/${n}.exe" "$@" | tr -d '\\r'\n`, { mode: 0o755 });
   const texte = fs.readFileSync(path.join(ICI, '../serveur/transfert.sh'), 'utf8').replaceAll('/sauvegardes', u(b.sauv)); const sc = path.join(tmp, 't.sh'); fs.writeFileSync(sc, texte);
-  const sortie = await new Promise((ok) => { let o = ''; const p = spawn(WIN ? 'bash' : 'sh', [sc], { env: { ...process.env, PATH: `${cales}${path.delimiter}${BIN}${path.delimiter}${process.env.PATH}`, SAUVEGARDE: u(path.join(cales, 'sauve.sh')), TRANSFERT_SSL: 'disable', PGHOST: 'localhost', PGPORT: b.pg, PGUSER: 'supabase_admin', PGPASSWORD: 'essai', PGDATABASE: 'postgres' } }); p.stdout.on('data', (x) => { o += x; }); p.stderr.on('data', (x) => { o += x; }); p.on('exit', () => ok(o)); });
+  const sortie = await new Promise((ok) => { let o = ''; const p = spawn(process.env.SHELL_ESSAI || (WIN ? 'bash' : 'sh'), [sc], { env: { ...process.env, PATH: `${cales}${path.delimiter}${BIN}${path.delimiter}${process.env.PATH}`, SAUVEGARDE: u(path.join(cales, 'sauve.sh')), TRANSFERT_SSL: 'disable', PGHOST: 'localhost', PGPORT: b.pg, PGUSER: 'supabase_admin', PGPASSWORD: 'essai', PGDATABASE: 'postgres' } }); p.stdout.on('data', (x) => { o += x; }); p.stderr.on('data', (x) => { o += x; }); p.on('exit', () => ok(o)); });
   for (let i = 0; i < 40; i++) { const e = (await api('GET', 'transfert')).d; if (!e.enCours) return { ...e, sortie }; await new Promise((x) => setTimeout(x, 250)); } assert.fail(`toujours en cours : ${sortie}`);
 }
 before(async () => {
   if (skip) return; fs.writeFileSync(path.join(tmp, 'mdp'), MDP); exe('initdb', ['-D', D, '-U', 'postgres', `--pwfile=${path.join(tmp, 'mdp')}`, '-A', 'scram-sha-256', '--encoding=UTF8', '--locale=C', '--no-sync']);
-  exe('pg_ctl', ['-D', D, '-o', `-p ${PORT} -c fsync=off`, '-l', path.join(tmp, 'log'), '-w', 'start']); b = await banc({ port: 4600 });
+  exe('pg_ctl', ['-D', D, '-o', `-p ${PORT} -c fsync=off`, '-l', path.join(tmp, 'log'), '-w', 'start']); b = await banc({ port: PORT - 51 });
   src(`create role anon; create role authenticated; create role service_role; create schema auth; create schema storage;
     create table auth.users(id uuid primary key, email text unique, encrypted_password text, colonne_inconnue int default 1, confirme boolean generated always as (encrypted_password is not null) stored); create table auth.identities(id uuid primary key, user_id uuid references auth.users(id), provider text); create table auth.mfa_factors(id uuid primary key);
     create table storage.buckets(id text primary key, name text, public boolean); create table storage.objects(bucket_id text, name text, metadata jsonb, owner_id text, updated_at timestamptz default now()); alter table storage.objects enable row level security; create policy "à moi" on storage.objects for select to authenticated using (owner_id = 'moi');
@@ -36,7 +39,7 @@ before(async () => {
     create view vue_c as select count(*) n from commandes; create materialized view vm as select sum(prix) s from commandes;
     create function public.nouveau() returns trigger language plpgsql as $f$ begin insert into public.journal2 values('{"nouveau":1}'); return new; end $f$; create trigger au_compte after insert on auth.users for each row execute function public.nouveau();
     create publication supabase_realtime for table commandes; alter default privileges in schema public grant all on tables to anon;`);
-  const secretes = (q) => q.headers.apikey === 'cle-src'; web = http.createServer((q, s) => { if (!secretes(q)) { s.writeHead(401); return s.end(); } if (q.method !== 'GET') { s.writeHead(500); return s.end(); } const p = decodeURIComponent(q.url); return s.end(p.endsWith('/bucket') ? '[]' : p.endsWith('a b.png') ? 'abcd' : ''); }).listen(4652);
+  const secretes = (q) => q.headers.apikey === 'cle-src'; web = http.createServer((q, s) => { if (!secretes(q)) { s.writeHead(401); return s.end(); } if (q.method !== 'GET') { s.writeHead(500); return s.end(); } const p = decodeURIComponent(q.url); return s.end(p.endsWith('/bucket') ? '[]' : p.endsWith('a b.png') ? 'abcd' : ''); }).listen(PORT + 1);
   await api('POST', 'entree', { motDePasse: 'mot-de-passe-essai' });
 });
 after(async () => { web?.close(); web?.closeAllConnections(); if (b) await b.fin(); if (!skip) { exe('pg_ctl', ['-D', D, '-m', 'immediate', '-w', 'stop']); } fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -66,4 +69,48 @@ test('deuxième transfert : ajoute, met à jour, ne supprime rien, ne double rie
 test('garder ma version, et courriel déjà pris ici', { skip }, async () => {
   ici("update commandes set prix=42 where id=1"); src("insert into auth.users values(gen_random_uuid(),'p1@exemple.fr','x')");
   const r = await transfere({ garder: true }); assert.equal(ici('select prix from commandes where id=1'), '42.00'); assert.equal(r.tables.find((t) => t.nom === 'auth.users').absentes, 1); assert.equal(ici("select count(*) from auth.users where email='p1@exemple.fr'"), '1');
+});
+
+/* ---------- le doublon ---------- */
+let PLUS; const EMPREINTE = (t) => `select md5(string_agg(t::text,'|' order by t::text)) from ${t} t`;
+const passe = async (premier) => { const r = premier ? await api('POST', 'doublon', premier) : await api('POST', 'doublon/maintenant'); assert.equal(r.s, 200, JSON.stringify(r.d)); const j = await joue(); for (let i = 0; i < 40; i++) { const d = (await api('GET', 'doublon')).d; if (!d.enCours && d.dernier) return { ...d, sortie: j.sortie, t: (n) => d.dernier.tables.find((x) => x.nom === n || x.nom === `public.${n}`) }; await new Promise((x) => setTimeout(x, 100)); } assert.fail('doublon sans fin'); };
+const pose = (sql) => { src(sql); src('select pg_stat_force_next_flush()'); };
+test('doublon : premier passage, puis plus rien à lire', { skip }, async () => {
+  assert.equal((await api('POST', 'doublon/maintenant')).s, 409); assert.equal((await api('POST', 'doublon', demande({ minutes: 7 }))).s, 400);
+  src('update commandes set prix=99 where id=1; create table gros(id int primary key, v text, f float8, q timestamptz default now()); insert into gros select g, repeat(\'x\',50), g/3.0 from generate_series(1,20000) g'); ici('delete from auth.users where email=\'p1@exemple.fr\'');
+  const avant = src('select sum(n_tup_ins+n_tup_upd+n_tup_del) from pg_stat_user_tables');
+  const a = await passe(demande({ minutes: 15 })); assert.ok(a.dernier.ok, a.dernier.message + a.sortie); assert.deepEqual(a.dernier.tables.filter((t) => t.absentes || t.note), []); assert.equal(a.t('gros').recues, 20000);
+  assert.equal(ici(EMPREINTE('gros')), src(EMPREINTE('gros'))); assert.equal(ici('select prix from commandes where id=1'), '99.00'); PLUS = Number(ici('select count(*) from auth.users')) - Number(src('select count(*) from auth.users')); assert.ok(PLUS > 200); assert.equal(a.t('auth.users').plus, PLUS);
+  const b2 = await passe(); assert.equal(b2.dernier.recues, 0, JSON.stringify(b2.dernier.tables.filter((t) => t.recues))); assert.equal(b2.dernier.fichiers, 0); assert.equal(b2.t('gros').lues, 20000);
+  assert.equal(src('select sum(n_tup_ins+n_tup_upd+n_tup_del) from pg_stat_user_tables'), avant); assert.equal((await api('POST', 'doublon', demande())).s, 409);
+  assert.equal(fs.readdirSync(b.sauv).filter((f) => fs.readFileSync(path.join(b.sauv, f), 'utf8').includes(MDP)).length, 0, 'mot de passe en clair');
+});
+test('doublon : seulement ce qui a changé', { skip }, async () => {
+  pose("insert into gros(id,v,f) select g,'neuf',0.1 from generate_series(20001,20010) g; update gros set v='changé' where id<=5; begin; savepoint a; update gros set v='sous' where id=6; release a; commit; insert into journal2 values('{\"x\":1}')");
+  const r = await passe(); assert.equal(r.t('gros').recues, 16); assert.equal(ici(EMPREINTE('gros')), src(EMPREINTE('gros'))); assert.equal(r.t('journal2').absentes, 0); assert.equal(r.t('journal2').note, '');
+  assert.equal(ici("select count(*) from journal2 where quoi::text='{\"x\":1}'"), src("select count(*) from journal2 where quoi::text='{\"x\":1}'"));
+});
+test('doublon : une ligne effacée là-bas reste ici, et se voit', { skip }, async () => {
+  pose('delete from gros where id in (10,11)'); const r = await passe(); assert.equal(r.t('gros').plus, 2); assert.equal(r.t('gros').note, ''); assert.equal(r.t('gros').absentes, 0); assert.equal(ici('select count(*) from gros'), '20010');
+  pose('insert into gros(id) values(30000)'); const s = await passe(); assert.equal(s.t('gros').recues, 1, 'les lignes gardées ne font pas tout relire'); assert.equal(s.t('gros').plus, 2);
+});
+test('doublon : colonne ajoutée, table vidée puis remplie, ligne abîmée ici', { skip }, async () => {
+  pose("alter table gros add column pays text default 'fr'; truncate lignes; insert into lignes values(1,7)"); ici("update gros set v='abîmé' where id=50");
+  const r = await passe(); assert.equal(ici("select count(*) from gros where pays='fr'"), '20009'); assert.equal(ici('select v from gros where id=50'), src('select v from gros where id=50')); assert.equal(ici('select count(*) from lignes where n=7'), '1'); assert.equal(r.t('gros').note, '');
+  // Abîmée ici sans que rien ne bouge là-bas : la comparaison du jour la retrouve.
+  ici("update gros set v='abîmé' where id=51"); const f = path.join(b.sauv, '.doublon-tables'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\d+$/gm, '1')); await passe(); assert.equal(ici('select v from gros where id=51'), src('select v from gros where id=51'));
+});
+test('doublon : une transaction restée ouverte pendant un passage n’est pas perdue', { skip }, async () => {
+  const p = spawn(path.join(BIN, 'psql'), ['-Xq'], { env: { ...process.env, PGHOST: 'localhost', PGPORT: PORT, PGUSER: 'postgres', PGPASSWORD: MDP, PGDATABASE: 'postgres' } }); p.stdin.write('begin; insert into gros(id) values(40000);\n'); await new Promise((x) => setTimeout(x, 700));
+  pose('insert into gros(id) values(40001)'); await passe(); assert.equal(ici('select count(*) from gros where id=40000'), '0'); const fin = new Promise((x) => p.on('exit', x)); p.stdin.end('commit;\n'); await fin;
+  await passe(); assert.equal(ici('select count(*) from gros where id=40000'), '1');
+});
+test('doublon arrêté, puis copie exacte qui efface, sauf une grosse part d’un coup', { skip }, async () => {
+  assert.equal((await api('DELETE', 'doublon')).s, 200); assert.equal((await api('GET', 'doublon')).d.actif, false); assert.ok(!fs.readFileSync(path.join(b.sauv, '.doublon.json'), 'utf8').includes('acces'));
+  const a = await passe(demande({ minutes: 60, effacer: true })); assert.ok(a.dernier.ok, a.sortie); assert.equal(ici(EMPREINTE('gros')), src(EMPREINTE('gros'))); assert.equal(a.t('gros').plus, 0); assert.equal(a.t('auth.users').plus, PLUS, 'les comptes ne sont jamais effacés'); assert.equal(ici('select count(*) from auth.users'), String(Number(src('select count(*) from auth.users')) + PLUS));
+  pose("delete from gros where id=20; insert into gros(id,v) values(41000,'z')"); const s = await passe(); assert.equal(ici(EMPREINTE('gros')), src(EMPREINTE('gros'))); assert.ok(s.t('gros').recues < 25000);
+  pose('delete from gros where id>100'); const g = await passe(); assert.match(g.t('gros').note, /prudence/); assert.ok(Number(ici('select count(*) from gros')) > 19000); assert.equal(g.identique, false);
+});
+test('doublon : Supabase refuse, on le dit et rien ne bouge', { skip }, async () => {
+  src("alter role postgres password 'autre'"); const r = await api('POST', 'doublon/maintenant'); exe('psql', ['-Xq'], { PGHOST: 'localhost', PGPORT: PORT, PGUSER: 'postgres', PGPASSWORD: 'autre', PGDATABASE: 'postgres' }, `alter role postgres password '${MDP}'`); assert.equal(r.s, 400); assert.match(r.d.erreur, /mot de passe/); await passe();
 });

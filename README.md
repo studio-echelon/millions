@@ -98,6 +98,20 @@ Dans la console, page **Transfert** : collez l'adresse de la base et la clé sec
 
 Une ligne effacée sur Supabase après un premier transfert reste ici. Une table sans clé primaire ne peut qu'ajouter : une ligne modifiée là-bas arrive en plus de l'ancienne.
 
+### Garder les deux en doublon
+
+![Le doublon, page Transfert](docs/doublon.png)
+
+Pour essayer sans risque : vos sites restent sur Supabase, et Millions suit tout seul. Page **Transfert**, choisissez « En doublon » et un rythme, du quart d'heure à une fois par jour.
+
+- **Seulement ce qui change.** Une table qui n'a pas bougé n'est pas lue. Dans les autres, seules les lignes nouvelles ou modifiées voyagent. Une table sans clé primaire est relue en entier dès qu'elle bouge.
+- **Prouvé, pas supposé.** À chaque passage, les tables qui ont bougé sont comptées et comparées des deux côtés, ligne par ligne, avec une empreinte. Les autres le sont une fois par jour.
+- **Rien n'est écrit sur Supabase.** Pas de déclencheur, pas de réplication à activer.
+- **Les effacements.** Une ligne effacée là-bas reste ici et la console la compte. Cochez « Effacer aussi ici » pour une copie exacte. Même là, les comptes et les fichiers restent, et une grosse part d'une table effacée d'un coup est gardée par prudence.
+- **L'accès à Supabase** est gardé chiffré avec `MILLIONS_SECRET`, et oublié quand vous arrêtez.
+
+Ce n'est pas instantané : entre deux passages, Millions a du retard. Un type de colonne ou une règle changés là-bas ne suivent pas. Avant de basculer un site, rattrapez une dernière fois, puis arrêtez le doublon.
+
 ## Est-ce aussi bien que Supabase ?
 
 Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, fichiers et fonctions répondent de la même façon. Ce qui change est autour.
@@ -132,7 +146,17 @@ claude mcp add --transport http millions https://console.exemple.fr/mcp --header
 | `lire_sql` | Une requête en lecture seule, 200 lignes au plus |
 | `etat_du_transfert` | Avancement et bilan du transfert depuis Supabase |
 | `sauvegarder` | Lance une sauvegarde |
+| `etat_du_doublon`, `rattraper_doublon` | La copie de Supabase est-elle à jour et identique ? Et la mettre à jour tout de suite |
+| `lister_commandes`, `lancer_commande`, `ajouter_commande` | Vos questions toutes prêtes |
 | `ecrire_sql` | Coupé par défaut |
+
+### Les commandes
+
+![La page Commandes](docs/commandes.png)
+
+Tapez `/` dans Claude Code, puis `millions` : `bilan`, `doublon`, `inscrits`, `actifs`, `revenus`, `abonnes`, `place`, `fichiers`, `compte`. Elles s'appellent `/mcp__millions__inscrits`, etc. Avec le plugin, il y a aussi `/millions:bilan`, `/millions:doublon`, `/millions:infos ventes` et `/millions:ajouter`.
+
+Pour ajouter la vôtre, dites à Claude « ajoute une commande qui me donne les ventes du jour », ou passez par la page **Commandes**. C'est une requête SELECT avec un nom ; `$1` y devient une valeur demandée. Aucune commande ne peut modifier la base. Elles sont gardées dans `sauvegardes/commandes.json`.
 
 - Le jeton permet de **tout lire**, y compris les courriels et les mots de passe chiffrés des comptes, et ce que Claude lit part chez Anthropic. Ne le donnez qu'aux personnes qui ont déjà le mot de passe de la console.
 - Pour autoriser l'écriture : `MILLIONS_MCP_ECRITURE=1` dans `.env`. Pour tout couper : `MILLIONS_MCP_JETON=` vide. Puis `sh run.sh recreate console sauvegarde`.

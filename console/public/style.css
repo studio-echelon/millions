@@ -205,7 +205,7 @@ dialog h2{font-size:26px}dialog p{color:var(--second)}dialog p.erreur{color:var(
 dialog label.c{display:grid;gap:6px;font-weight:550}
 dialog label.c small{color:var(--second);font:400 12px/16px var(--mono);margin-left:6px}
 .boutons{display:flex;gap:8px;margin-top:8px}.boutons .bt{flex:1}.boutons .bt.rond{flex:none}
-dialog.large{width:min(600px,calc(100vw - 24px))}.modeles{display:grid;gap:12px}.modeles section{background:var(--creux);border-radius:20px;padding:20px;display:grid;gap:10px}
+dialog.large{padding:24px;width:min(600px,calc(100vw - 24px))}.modeles{display:grid;gap:12px}.modeles section{background:var(--creux);border-radius:20px;padding:20px;display:grid;gap:10px}
 dialog:has(.modeles) form>.boutons .gris{display:none}.modeles h3{font-size:18px}.modeles .boutons .bt{flex:none}.modeles .bt.gris{background:var(--blanc)}
 #mot{position:fixed;left:50%;bottom:32px;transform:translate(-50%,16px);background:var(--mot);color:#fff;border-radius:22px;padding:11px 20px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s var(--mvt);z-index:20;max-width:calc(100vw - 32px)}
 #mot.la{opacity:1;transform:translate(-50%,0)}
@@ -353,11 +353,13 @@ dialog.tiroir form{display:flex;flex-direction:column;align-items:stretch}
 @keyframes alerte{20%{transform:rotate(-12deg)}45%{transform:rotate(10deg)}70%{transform:rotate(-5deg)}}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.28s}
 
+.passages{list-style:none;margin:8px 0 0;padding:0}.passages li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--filet);font-size:15px}.passages li:last-child{border:0}.passages span{color:var(--second);overflow-wrap:anywhere}.passages b{font-weight:550;white-space:nowrap}.passages .rate b{color:var(--rouge-e)}
+.recu .boutons{margin-top:20px;display:flex;flex-wrap:wrap;justify-content:flex-start}.recu .boutons .bt{flex:none;width:auto}.recu .boutons .gris{color:var(--encre)}.venir .onglets{justify-self:start}.venir [hidden]{display:none}textarea.code{font-family:var(--mono,monospace);font-size:14px;line-height:21px}dialog.large{padding:24px;width:min(860px,calc(100vw - 24px))}dialog.large .defile{max-height:56vh;margin:16px 0}
 @media(max-width:1100px){.veille,.cote{grid-column:span 12}.etapes,.deux{grid-template-columns:minmax(0,1fr)}.menu{display:flex;max-height:none;padding:6px}.menu button{width:auto;flex:none}.menu button small{display:none}}
 @media(max-width:760px){
   .cadre{display:block}
   nav{position:fixed;inset:auto 12px max(12px,env(safe-area-inset-bottom));height:auto;flex-direction:row;justify-content:space-between;gap:0;padding:5px;border-radius:18px;background:var(--verre);backdrop-filter:blur(20px) saturate(1.6);box-shadow:0 0 0 1px rgb(0 0 0/.05),0 12px 32px rgb(20 30 40/.18);z-index:10}
-  nav .logo,nav a span,nav .bas,nav .sortie,nav .chercher span,nav .chercher kbd,nav a:is([data-p=schema],[data-p=sauvegardes],[data-p=transfert],[data-p=branchement]){display:none}
+  nav .logo,nav a span,nav .bas,nav .sortie,nav .chercher span,nav .chercher kbd,nav a:is([data-p=schema],[data-p=sauvegardes],[data-p=transfert],[data-p=commandes],[data-p=branchement]){display:none}
   nav{overflow:visible}nav .chercher{order:9;width:48px;height:46px;padding:0;justify-content:center;margin:0;background:none;box-shadow:none}.curseur{border-radius:14px;background:var(--bleu-c);box-shadow:none}
   nav a{width:48px;height:46px;padding:0;justify-content:center;border-radius:23px}
   nav .i{width:22px;height:22px}
