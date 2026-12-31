@@ -1,0 +1,11 @@
+{
+  "name": "hosta",
+  "owner": { "name": "Studio Echelon" },
+  "plugins": [
+    {
+      "name": "hosta",
+      "source": "./",
+      "description": "Installe votre propre Supabase sur votre VPS, y transfère un projet existant et branche Claude dessus."
+    }
+  ]
+}

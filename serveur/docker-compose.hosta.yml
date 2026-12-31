@@ -1,0 +1,108 @@
+# Surcouche Hosta, posée sur le docker-compose.yml officiel de Supabase.
+# Demande Docker Compose 2.24.4 ou plus récent (balises !reset et !override).
+services:
+  # La console Hosta remplace Studio. Pour le rallumer un jour : docker compose --profile studio up -d
+  studio:
+    profiles: [studio]
+  meta:
+    profiles: [studio]
+
+  # Seul Caddy est ouvert sur Internet. Docker passe à travers le pare-feu : ne publiez rien d'autre.
+  api-gw:
+    ports: !reset []
+  supavisor:
+    ports: !override
+      - 127.0.0.1:${POSTGRES_PORT}:5432
+      - 127.0.0.1:${POOLER_PROXY_PORT_TRANSACTION}:6543
+
+  storage:
+    environment:
+      FILE_SIZE_LIMIT: ${HOSTA_FICHIER_MAX:-209715200}
+
+  caddy:
+    container_name: hosta-caddy
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      HOSTA_API: ${HOSTA_API}
+      HOSTA_CONSOLE: ${HOSTA_CONSOLE}
+    volumes:
+      - ./hosta/serveur/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
+      - ./www:/srv:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  console:
+    container_name: hosta-console
+    build: ./hosta/console
+    image: hosta-console:local
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/sante"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    environment:
+      HOSTA_MOT_DE_PASSE: ${HOSTA_MOT_DE_PASSE}
+      HOSTA_SECRET: ${HOSTA_SECRET}
+      HOSTA_ADRESSE_PUBLIQUE: ${SUPABASE_PUBLIC_URL}
+      HOSTA_COUT_MENSUEL: ${HOSTA_COUT_MENSUEL:-0}
+      HOSTA_BUDGET_MENSUEL: ${HOSTA_BUDGET_MENSUEL:-30}
+      HOSTA_FICHIER_MAX: ${HOSTA_FICHIER_MAX:-209715200}
+      HOSTA_MCP_JETON: ${HOSTA_MCP_JETON:-}
+      HOSTA_TRANSFERT_SSL: ${HOSTA_TRANSFERT_SSL:-require}
+      HOSTA_MCP_ECRITURE: ${HOSTA_MCP_ECRITURE:-0}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      ANON_KEY: ${ANON_KEY}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
+    volumes:
+      - ./sauvegardes:/sauvegardes
+    depends_on:
+      db:
+        condition: service_healthy
+
+  sauvegarde:
+    container_name: hosta-sauvegarde
+    image: supabase/postgres:17.6.1.136
+    restart: unless-stopped
+    init: true
+    entrypoint: ["sh", "/sauvegarde.sh"]
+    command: []
+    environment:
+      PGHOST: ${POSTGRES_HOST}
+      PGPORT: ${POSTGRES_PORT}
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: supabase_admin
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      JETON: ${HOSTA_MCP_JETON:-}
+      TRANSFERT_SSL: ${HOSTA_TRANSFERT_SSL:-require}
+      GARDER: ${HOSTA_SAUVEGARDES_GARDEES:-7}
+      HEURE: ${HOSTA_SAUVEGARDE_HEURE:-3}
+      TZ: ${HOSTA_FUSEAU:-Europe/Paris}
+    volumes:
+      - ./hosta/serveur/sauvegarde.sh:/sauvegarde.sh:ro
+      - ./hosta/serveur/lecture.sql:/lecture.sql:ro
+      - ./hosta/serveur/transfert.sh:/transfert.sh:ro
+      - ./sauvegardes:/sauvegardes
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:

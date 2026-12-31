@@ -1,0 +1,141 @@
+![Hosta : votre Supabase, sur votre serveur, pour moins de 30 € par mois](docs/banniere.svg)
+
+Hosta installe les briques libres de Supabase (base PostgreSQL, comptes, API, temps réel, fichiers, fonctions), les met derrière HTTPS, les sauvegarde chaque nuit et ajoute sa propre console en français. La bibliothèque `@supabase/supabase-js` marche sans changement : dans vos sites, seules l'adresse et la clé changent.
+
+![La console en mouvement](docs/console.gif)
+
+Chaque service est un personnage. S'il tombe en panne, il s'endort.
+
+![Deux services en panne](docs/panne.png)
+
+## Ce que ça coûte
+
+Prix TTC relevés le 31 décembre 2026, « à partir de ». Vérifiez la durée d'engagement avant de commander.
+
+| | Pour démarrer | Plus au large |
+|---|---|---|
+| Serveur OVHcloud | VPS-3, 6 cœurs, 12 Go : 12,48 € | VPS-4, 8 cœurs, 24 Go : 23,95 € |
+| Sauvegarde quotidienne OVHcloud | 1,32 € | 1,32 € |
+| Copie ailleurs, Hetzner Storage Box | 3,84 € | 3,84 € |
+| **Par mois** | **17,64 €** | **29,11 €** |
+
+Le nom de domaine et l'envoi de courriels sont en plus.
+
+La 3D tourne dans l'ordinateur du visiteur, pas sur le serveur : celui-ci ne fait qu'envoyer les fichiers. Ce qui compte est donc leur poids. Compressez vos modèles (Draco ou Meshopt, textures KTX2).
+
+## Installer avec Claude
+
+Dans Claude Code, sur votre ordinateur :
+
+```
+/plugin marketplace add <compte>/<dépôt>
+/plugin install hosta@hosta
+```
+
+Puis dites « installe Hosta sur mon VPS ». Claude vérifie le serveur, installe tout, contrôle que ça répond et se branche dessus. Il ne voit ni vos mots de passe ni vos clés Supabase. Il faut pouvoir se connecter au serveur avec une clé SSH.
+
+## Installer à la main
+
+Il faut un serveur Ubuntu ou Debian neuf, et deux noms chez votre hébergeur de domaine qui mènent à son adresse : `api.exemple.fr` et `console.exemple.fr`.
+
+```sh
+git clone <adresse de ce dépôt> && cd hosta
+sudo sh installer.sh --domaine exemple.fr --cout 17.64
+```
+
+Le mot de passe de la console s'affiche à la fin. Il est aussi dans `/opt/hosta/.env`, avec toutes les clés : ne partagez jamais ce fichier.
+
+Ensuite :
+
+1. **Courriels.** Remplissez les lignes `SMTP_` de `/opt/hosta/.env`, puis `sh run.sh recreate auth`. Sans ça, ni confirmation d'inscription ni mot de passe oublié.
+2. **Copie ailleurs.** Suivez le haut de `outils/copie-externe.sh`. Une sauvegarde gardée sur le même serveur disparaît avec lui.
+3. **Vos sites.** Un exemple prêt à copier est dans `/opt/hosta/sites`.
+
+## Venir de Supabase
+
+![Un transfert en cours](docs/transfert.png)
+
+Dans la console, page **Transfert** : collez l'adresse de la base et la clé secrète de l'ancien projet.
+
+- **Rien n'est supprimé.** Supabase est seulement lu. Ici, le transfert ajoute les lignes et met à jour celles qui ont la même clé. Une sauvegarde part avant.
+- **On peut le relancer.** Seuls les ajouts et les changements arrivent, rien n'est doublé.
+- **Tout est compté.** À la fin, la console dit pour chaque table si des lignes manquent.
+- **Qui gagne ?** Supabase, sauf si vous cochez « Garder ma version ». Cochez-la dès que vos sites écrivent dans Hosta.
+
+| Suit | À refaire à la main |
+|---|---|
+| Tables, données, vues, index, règles d'accès | Edge Functions (dans `volumes/functions`) |
+| Fonctions SQL et déclencheurs, même ceux posés sur les comptes | Connexion par Google, GitHub, etc. |
+| Comptes, avec leurs mots de passe | Tâches planifiées et secrets du Vault |
+| Fichiers, avec leur propriétaire et leurs règles | Règles modifiées sur une table déjà copiée |
+| Tables suivies en temps réel | Réglages des courriels |
+
+Une ligne effacée sur Supabase après un premier transfert reste ici. Une table sans clé primaire ne peut qu'ajouter : une ligne modifiée là-bas arrive en plus de l'ancienne.
+
+## Est-ce aussi bien que Supabase ?
+
+Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, fichiers et fonctions répondent de la même façon. Ce qui change est autour.
+
+| | Supabase | Hosta |
+|---|---|---|
+| Code de vos sites | | Le même, sauf l'adresse et la clé |
+| Panne du serveur | Leur équipe s'en occupe | Vous, avec la dernière sauvegarde |
+| Mises à jour | Faites pour vous | Une commande à lancer |
+| Retour en arrière | À la minute, en option payante | Au jour près |
+| Fichiers loin du serveur | Servis par un CDN mondial | Servis depuis un seul endroit |
+| Copies de test (branches) | Oui | Non |
+| Console | Très complète | L'essentiel : tables, SQL, comptes, fichiers, sauvegardes |
+| Assistance | Oui | Non |
+
+## Brancher Claude (MCP)
+
+Hosta contient un serveur MCP. Claude peut alors répondre à « combien de comptes ce mois-ci ? » en regardant lui-même dans la base. Dans la console, page Branchement, copiez la commande :
+
+```sh
+claude mcp add --transport http hosta https://console.exemple.fr/mcp --header "Authorization: Bearer <votre jeton>"
+```
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `etat_du_serveur` | Services, mémoire, disque, dernière sauvegarde |
+| `lister_tables`, `decrire_table` | Tables, colonnes, index, règles d'accès |
+| `lire_sql` | Une requête en lecture seule, 200 lignes au plus |
+| `etat_du_transfert` | Avancement et bilan du transfert depuis Supabase |
+| `sauvegarder` | Lance une sauvegarde |
+| `ecrire_sql` | Coupé par défaut |
+
+- Le jeton permet de **tout lire**, y compris les courriels et les mots de passe chiffrés des comptes, et ce que Claude lit part chez Anthropic. Ne le donnez qu'aux personnes qui ont déjà le mot de passe de la console.
+- Pour autoriser l'écriture : `HOSTA_MCP_ECRITURE=1` dans `.env`. Pour tout couper : `HOSTA_MCP_JETON=` vide. Puis `sh run.sh recreate console sauvegarde`.
+- La lecture passe par un utilisateur PostgreSQL à part, `hosta_lecture`, qui n'a aucun droit d'écriture ni sur les fichiers du serveur.
+- L'accès marche avec les logiciels qui savent envoyer un jeton, comme Claude Code. Les connecteurs de claude.ai demandent une connexion OAuth, que Hosta n'a pas.
+
+## Vérifier la charge
+
+```sh
+node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/modele.glb
+```
+
+## Tous les jours
+
+| Besoin | Commande, depuis `/opt/hosta` |
+|---|---|
+| Redémarrer un service | `sh run.sh restart auth` |
+| Lire ce qu'il dit | `sh run.sh logs auth` |
+| Revenir à une sauvegarde | `sh hosta/outils/restaurer.sh sauvegardes/<fichier>` |
+| Mettre à jour la console | `sudo sh outils/mettre-a-jour.sh`, depuis ce dépôt |
+| Mettre à jour Supabase | `sh update.sh`, le script officiel, après une sauvegarde |
+
+## Ce que Hosta ne fait pas
+
+- Revenir à la minute près : on revient à la dernière sauvegarde, donc jusqu'à un jour en arrière.
+- Tenir debout si le serveur tombe : il n'y en a qu'un.
+- Plusieurs projets : une installation, un projet.
+- Les sauvegardes quotidiennes contiennent la base. Les fichiers envoyés partent avec `copie-externe.sh`.
+
+## Essais
+
+`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure et transfère une autre base.
+
+## Licence
+
+[Apache 2.0](LICENSE). Les logiciels utilisés sont listés dans [NOTICE](NOTICE). Hosta n'est pas lié à Supabase Inc.

@@ -1,0 +1,14 @@
+# Copiez ce fichier dans sites/monsite.caddy, changez le nom de domaine,
+# mettez vos pages dans www/monsite/ puis lancez : sh run.sh restart caddy
+www.monsite.fr {
+	root * /srv/monsite
+	encode zstd gzip
+
+	# Modèles 3D, textures et images : gardés un an par le navigateur.
+	# Changez le nom du fichier quand vous le modifiez.
+	@lourd path *.glb *.gltf *.bin *.ktx2 *.hdr *.wasm *.webp *.avif *.png *.jpg *.woff2 *.mp4
+	header @lourd Cache-Control "public, max-age=31536000, immutable"
+
+	file_server
+	header -Server
+}

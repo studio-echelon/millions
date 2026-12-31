@@ -1,0 +1,408 @@
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+import { repondreMcp } from './mcp.mjs';
+import { creerTransfert } from './transfert.mjs';
+
+const E = process.env;
+const ICI = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(ICI, 'public');
+const conf = {
+  port: Number(E.PORT || 4000),
+  motDePasse: E.HOSTA_MOT_DE_PASSE || '',
+  secret: E.HOSTA_SECRET || '',
+  nom: E.HOSTA_NOM || 'Hosta',
+  adresse: (E.HOSTA_ADRESSE_PUBLIQUE || '').replace(/\/$/, ''),
+  https: (E.HOSTA_ADRESSE_PUBLIQUE || '').startsWith('https://'),
+  clePublique: E.SUPABASE_PUBLISHABLE_KEY || E.ANON_KEY || '',
+  cleSecrete: E.SUPABASE_SECRET_KEY || E.SERVICE_ROLE_KEY || '',
+  service: E.SERVICE_ROLE_KEY || '',
+  auth: E.HOSTA_AUTH_URL || 'http://auth:9999',
+  stockage: E.HOSTA_STOCKAGE_URL || 'http://storage:5000',
+  sauvegardes: E.HOSTA_SAUVEGARDES || '/sauvegardes',
+  cout: Number(E.HOSTA_COUT_MENSUEL || 0),
+  budget: Number(E.HOSTA_BUDGET_MENSUEL || 30),
+  mcp: E.HOSTA_MCP_JETON || '',
+  mcpEcrit: E.HOSTA_MCP_ECRITURE === '1',
+  tailleMax: Number(E.HOSTA_FICHIER_MAX || 209715200),
+};
+if (conf.motDePasse.length < 12 || conf.secret.length < 32) {
+  console.error('HOSTA_MOT_DE_PASSE (12 caractères) et HOSTA_SECRET (32 caractères) sont obligatoires.');
+  process.exit(1);
+}
+
+const connexion = {
+  host: E.POSTGRES_HOST || 'db', port: Number(E.POSTGRES_PORT || 5432),
+  user: E.HOSTA_DB_USER || 'postgres', password: E.POSTGRES_PASSWORD, database: E.POSTGRES_DB || 'postgres',
+  application_name: 'hosta-console',
+};
+if (conf.mcp && conf.mcp.length < 32) {
+  console.error('HOSTA_MCP_JETON doit faire au moins 32 caractères. Accès MCP coupé.');
+  conf.mcp = '';
+}
+const bassin = new pg.Pool({ ...connexion, max: 4, idleTimeoutMillis: 10000, connectionTimeoutMillis: 4000, statement_timeout: 15000 });
+bassin.on('error', () => {});
+const id = pg.escapeIdentifier;
+
+class Erreur extends Error { constructor(code, message) { super(message); this.code = code; } }
+const refuse = (code, message) => { throw new Erreur(code, message); };
+
+/* ---------- session ---------- */
+const signe = (t) => crypto.createHmac('sha256', conf.secret).update(t).digest('base64url');
+const egal = (a, b) => {
+  const [x, y] = [a, b].map((v) => crypto.createHash('sha256').update(String(v)).digest());
+  return crypto.timingSafeEqual(x, y);
+};
+const DUREE = 12 * 3600;
+const nouvelleSession = () => { const t = `${Date.now() + DUREE * 1000}.${crypto.randomBytes(12).toString('base64url')}`; return `${t}.${signe(t)}`; };
+function sessionValide(req) {
+  const c = /(?:^|;\s*)hosta=([^;]+)/.exec(req.headers.cookie || '')?.[1];
+  if (!c) return false;
+  const i = c.lastIndexOf('.');
+  const t = c.slice(0, i);
+  return i > 0 && egal(c.slice(i + 1), signe(t)) && Number(t.split('.')[0]) > Date.now();
+}
+const biscuit = (v, age) => `hosta=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${conf.https ? '; Secure' : ''}`;
+// Caddy est le seul à joindre la console : la dernière adresse de la liste est celle qu'il a vue.
+const adresseDe = (req) => (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
+const echecs = new Map();
+function freine(ip) {
+  const e = echecs.get(ip);
+  if (e && e.n >= 5 && Date.now() - e.t < 60000) refuse(429, 'Trop d’essais. Réessayez dans une minute.');
+  if (e && Date.now() - e.t >= 60000) echecs.delete(ip);
+}
+function note(ip) {
+  if (echecs.size > 5000) echecs.clear();
+  const e = echecs.get(ip) || { n: 0 };
+  echecs.set(ip, { n: e.n + 1, t: Date.now() });
+}
+
+/* ---------- outils ---------- */
+async function corps(req, max = 1e6) {
+  const morceaux = []; let n = 0;
+  for await (const m of req) { n += m.length; if (n > max) refuse(413, 'Demande trop grosse.'); morceaux.push(m); }
+  if (!n) return {};
+  try { return JSON.parse(Buffer.concat(morceaux)); } catch { refuse(400, 'Demande illisible.'); }
+}
+async function interne(base, chemin, options = {}) {
+  let r;
+  try {
+    r = await fetch(base + chemin, {
+      ...options, signal: options.duplex ? undefined : AbortSignal.timeout(15000),
+      headers: { authorization: `Bearer ${conf.service}`, apikey: conf.service, ...(options.body && !options.duplex ? { 'content-type': 'application/json' } : {}), ...options.headers },
+    });
+  } catch { refuse(502, 'Ce service ne répond pas. Regardez la vue d’ensemble.'); }
+  const texte = await r.text();
+  let d = null; try { d = texte ? JSON.parse(texte) : null; } catch { d = { message: texte.slice(0, 200) }; }
+  if (!r.ok) refuse(r.status === 401 || r.status === 403 ? 502 : r.status, d?.msg || d?.message || d?.error || `Erreur ${r.status}`);
+  return { d, h: r.headers };
+}
+const joindre = (hote, port) => new Promise((ok) => {
+  const s = net.connect({ host: hote, port, timeout: 2000 });
+  const fin = (v) => { s.destroy(); ok(v); };
+  s.on('connect', () => fin(true)).on('error', () => fin(false)).on('timeout', () => fin(false));
+});
+
+/* ---------- état du serveur ---------- */
+const SERVICES = [
+  ['base', 'Base de données', null],
+  ['comptes', 'Comptes', E.HOSTA_SONDE_AUTH || 'auth:9999'],
+  ['api', 'API', E.HOSTA_SONDE_REST || 'rest:3000'],
+  ['direct', 'Temps réel', E.HOSTA_SONDE_REALTIME || 'realtime:4000'],
+  ['fichiers', 'Fichiers', E.HOSTA_SONDE_STOCKAGE || 'storage:5000'],
+  ['fonctions', 'Fonctions', E.HOSTA_SONDE_FONCTIONS || 'functions:9000'],
+];
+let cpuAvant = null; let cpuPart = 0;
+function mesureCpu() {
+  const t = os.cpus().reduce((a, c) => { const s = Object.values(c.times).reduce((x, y) => x + y, 0); return { total: a.total + s, libre: a.libre + c.times.idle }; }, { total: 0, libre: 0 });
+  if (cpuAvant && t.total > cpuAvant.total) cpuPart = 1 - (t.libre - cpuAvant.libre) / (t.total - cpuAvant.total);
+  cpuAvant = t;
+}
+mesureCpu(); setInterval(mesureCpu, 5000).unref();
+
+async function memoire() {
+  try {
+    const m = await fsp.readFile('/proc/meminfo', 'utf8');
+    const v = (k) => Number(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(m)[1]) * 1024;
+    return { total: v('MemTotal'), utilise: v('MemTotal') - v('MemAvailable') };
+  } catch { return { total: os.totalmem(), utilise: os.totalmem() - os.freemem() }; }
+}
+async function listeSauvegardes() {
+  let noms = [];
+  try { noms = await fsp.readdir(conf.sauvegardes); } catch { return []; }
+  const l = await Promise.all(noms.filter((n) => /^base-[\w-]+\.dump$/.test(n)).map(async (nom) => {
+    const s = await fsp.stat(path.join(conf.sauvegardes, nom)); return { nom, taille: s.size, date: s.mtime };
+  }));
+  return l.sort((a, b) => b.date - a.date);
+}
+async function etatSauvegarde() {
+  const lire = (n) => fsp.readFile(path.join(conf.sauvegardes, n), 'utf8').catch(() => null);
+  return { liste: await listeSauvegardes(), enCours: (await lire('.demande')) !== null, erreur: (await lire('.erreur'))?.slice(0, 400) || null };
+}
+async function etat() {
+  const services = await Promise.all(SERVICES.map(async ([cle, nom, cible]) => {
+    if (!cible) return { cle, nom, ok: await bassin.query('select 1').then(() => true, () => false) };
+    const [h, p] = cible.split(':'); return { cle, nom, ok: await joindre(h, Number(p)) };
+  }));
+  const base = services[0].ok ? (await bassin.query(`select pg_database_size(current_database())::float8 taille,
+    (select count(*)::int from pg_stat_activity where backend_type='client backend') connexions,
+    current_setting('max_connections')::int connexions_max,
+    (select count(*)::int from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname='public') tables`)).rows[0] : null;
+  let comptes = null;
+  if (base) comptes = await bassin.query('select count(*)::int n from auth.users').then((r) => r.rows[0].n, () => null);
+  let disque = null;
+  try { const s = await fsp.statfs(conf.sauvegardes); disque = { total: s.blocks * s.bsize, utilise: (s.blocks - s.bfree) * s.bsize }; } catch {}
+  const s = await etatSauvegarde();
+  const mem = await memoire();
+  const alertes = [];
+  if (mem.utilise / mem.total > 0.88) alertes.push('La mémoire est presque pleine');
+  if (disque && disque.utilise / disque.total > 0.85) alertes.push('Le disque est presque plein');
+  if (cpuPart > 0.9) alertes.push('Le processeur est au maximum');
+  if (base && base.connexions / base.connexions_max > 0.8) alertes.push('Trop de connexions à la base');
+  if (s.erreur) alertes.push('La dernière sauvegarde a échoué');
+  else if (!s.liste[0]) alertes.push('Aucune sauvegarde pour l’instant');
+  else if (Date.now() - s.liste[0].date > 36 * 3600e3) alertes.push('La dernière sauvegarde a plus d’un jour');
+  return { services, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, cout: conf.cout, budget: conf.budget };
+}
+
+/* ---------- tables ---------- */
+const INTERNES = `'pg_catalog','information_schema','pg_toast','auth','storage','realtime','_realtime','_analytics','_supabase','supabase_functions','supabase_migrations','extensions','graphql','graphql_public','vault','pgsodium','pgbouncer','net','cron'`;
+const aLeRole = (r, droit) => `coalesce((select has_table_privilege(oid, c.oid, '${droit}') from pg_roles where rolname='${r}'), false)`;
+async function tables() {
+  return (await bassin.query(`select n.nspname schema, c.relname nom, greatest(c.reltuples,0)::float8 lignes,
+      pg_total_relation_size(c.oid)::float8 taille, c.relrowsecurity rls,
+      (select count(*)::int from pg_policy p where p.polrelid=c.oid) regles,
+      (${aLeRole('anon', 'select')} or ${aLeRole('authenticated', 'select')} or ${aLeRole('anon', 'insert')} or ${aLeRole('authenticated', 'insert')}) api
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where c.relkind in ('r','p') and not c.relispartition and n.nspname not in (${INTERNES}) and n.nspname !~ '^pg_'
+    order by n.nspname='public' desc, 1, 2`)).rows;
+}
+async function structure(schema, nom) {
+  const t = (await tables()).find((x) => x.schema === schema && x.nom === nom) || refuse(404, 'Table introuvable.');
+  const colonnes = (await bassin.query(`select a.attname nom, format_type(a.atttypid,a.atttypmod) type, a.attnotnull obligatoire,
+      pg_get_expr(d.adbin,d.adrelid) defaut, (a.attidentity='a' or a.attgenerated<>'') auto,
+      coalesce((select true from pg_index i where i.indrelid=c.oid and i.indisprimary and a.attnum=any(i.indkey)),false) cle
+    from pg_attribute a join pg_class c on c.oid=a.attrelid join pg_namespace n on n.oid=c.relnamespace
+    left join pg_attrdef d on d.adrelid=c.oid and d.adnum=a.attnum
+    where n.nspname=$1 and c.relname=$2 and a.attnum>0 and not a.attisdropped order by a.attnum`, [schema, nom])).rows;
+  return { ...t, colonnes, sql: `${id(schema)}.${id(nom)}` };
+}
+const colonne = (t, n) => t.colonnes.find((c) => c.nom === n) || refuse(400, `Colonne inconnue : ${n}`);
+const LONG = 2000;
+async function lignes(schema, nom, q) {
+  const t = await structure(schema, nom);
+  const page = Math.max(0, Number(q.get('page')) || 0); const par = 50;
+  const vals = []; let ou = '';
+  if (q.get('texte')) { vals.push(`%${q.get('texte').replace(/[\\%_]/g, '\\$&')}%`); ou = ` where ${id(colonne(t, q.get('colonne')).nom)}::text ilike $1`; }
+  const cles = t.colonnes.filter((c) => c.cle).map((c) => id(c.nom));
+  const tri = q.get('tri') ? `${id(colonne(t, q.get('tri')).nom)} ${q.get('sens') === 'desc' ? 'desc' : 'asc'} nulls last` : cles.join(',');
+  const champs = t.colonnes.map((c, i) => `left(${id(c.nom)}::text,${LONG + 1}) c${i}`).join(',');
+  const r = await bassin.query({ text: `select ${champs || '1'} from ${t.sql}${ou}${tri ? ` order by ${tri}` : ''} limit ${par} offset ${page * par}`, values: vals, rowMode: 'array' });
+  const estime = !ou && t.lignes > 100000;
+  const total = estime ? t.lignes : (await bassin.query(`select count(*)::float8 n from ${t.sql}${ou}`, vals)).rows[0].n;
+  return { ...t, sql: undefined, lignes: r.rows, total, estime, page, par, long: LONG };
+}
+function condition(t, cle, vals) {
+  const pk = t.colonnes.filter((c) => c.cle);
+  if (!pk.length) refuse(400, 'Cette table n’a pas de clé primaire : passez par les requêtes.');
+  return pk.map((c) => { if (cle?.[c.nom] == null) refuse(400, 'Ligne mal désignée.'); vals.push(String(cle[c.nom])); return `${id(c.nom)}=$${vals.length}::${c.type}`; }).join(' and ');
+}
+const valeurs = (t, v, vals) => Object.entries(v || {}).map(([n, x]) => { const c = colonne(t, n); vals.push(x === null ? null : String(x)); return [id(c.nom), `$${vals.length}::${c.type}`]; });
+async function ecrireLigne(methode, schema, nom, d) {
+  const t = await structure(schema, nom); const vals = [];
+  if (methode === 'POST') {
+    const v = valeurs(t, d.valeurs, vals);
+    await bassin.query(v.length ? `insert into ${t.sql} (${v.map((x) => x[0])}) values (${v.map((x) => x[1])})` : `insert into ${t.sql} default values`, vals);
+    return { ok: true };
+  }
+  let texte;
+  if (methode === 'PATCH') {
+    const v = valeurs(t, d.valeurs, vals); if (!v.length) refuse(400, 'Rien à changer.');
+    texte = `update ${t.sql} set ${v.map((x) => x.join('=')).join(',')} where ${condition(t, d.cle, vals)}`;
+  } else texte = `delete from ${t.sql} where ${condition(t, d.cle, vals)}`;
+  const r = await bassin.query(texte, vals);
+  if (!r.rowCount) refuse(404, 'Cette ligne n’existe plus.');
+  return { ok: true };
+}
+async function acces(schema, nom, ouvrir) {
+  const t = await structure(schema, nom);
+  const c = await bassin.connect();
+  try {
+    await c.query('begin');
+    if (ouvrir) {
+      await c.query(`alter table ${t.sql} enable row level security`);
+      await c.query(`grant usage on schema ${id(schema)} to anon, authenticated, service_role`);
+      await c.query(`grant select on ${t.sql} to anon`);
+      await c.query(`grant select, insert, update, delete on ${t.sql} to authenticated, service_role`);
+      const seqs = (await c.query(`select distinct pg_get_serial_sequence($1, attname) s from pg_attribute where attrelid=$1::regclass and attnum>0 and not attisdropped`, [t.sql])).rows;
+      for (const { s } of seqs) if (s) await c.query(`grant usage, select on sequence ${s} to authenticated, service_role`);
+    } else await c.query(`revoke all on ${t.sql} from anon, authenticated`);
+    await c.query('commit');
+  } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); }
+  return { ok: true };
+}
+async function requete({ sql, ecriture }) {
+  if (!sql?.trim()) refuse(400, 'La requête est vide.');
+  const c = new pg.Client({ ...connexion, statement_timeout: 30000, connectionTimeoutMillis: 4000 });
+  c.on('error', () => {});
+  await c.connect();
+  const debut = performance.now();
+  try {
+    if (!ecriture) await c.query('set session characteristics as transaction read only');
+    let r = await c.query({ text: sql, rowMode: 'array' });
+    if (Array.isArray(r)) r = r.at(-1);
+    const aff = (v) => (v === null ? null : v instanceof Date ? v.toISOString() : Buffer.isBuffer(v) ? `\\x${v.toString('hex')}` : typeof v === 'object' ? JSON.stringify(v) : String(v)).slice?.(0, 5000) ?? null;
+    return { colonnes: r.fields.map((f) => f.name), lignes: r.rows.slice(0, 500).map((l) => l.map((v) => (v === null ? null : aff(v)))), total: r.rows.length, touchees: r.rowCount, commande: r.command, ms: Math.round(performance.now() - debut) };
+  } finally { c.end().catch(() => {}); }
+}
+
+/* ---------- accès MCP ---------- */
+async function requeteUnique({ sql, ecriture }) {
+  // La lecture passe par un utilisateur à part, créé par serveur/lecture.sql : « begin read only » seul laisse passer COPY TO PROGRAM.
+  const qui = ecriture ? {} : { user: 'hosta_lecture', password: conf.mcp };
+  const c = new pg.Client({ ...connexion, ...qui, application_name: 'hosta-mcp', statement_timeout: 20000, connectionTimeoutMillis: 4000 });
+  c.on('error', () => {});
+  await c.connect().catch((e) => { throw e.code === '28P01' || e.code === '28000' ? new Error('L’utilisateur hosta_lecture n’est pas prêt. Sur le serveur : sh run.sh restart sauvegarde') : e; });
+  try {
+    await c.query(ecriture ? 'begin' : 'begin read only');
+    // Le mode étendu refuse plusieurs requêtes d'un coup : impossible de sortir de la lecture seule.
+    const r = await c.query({ text: sql, rowMode: 'array', queryMode: 'extended', types: { getTypeParser: () => (v) => v } });
+    await c.query(ecriture ? 'commit' : 'rollback');
+    const lignes = r.rows.slice(0, 200).map((l) => Object.fromEntries(l.map((v, i) => [r.fields[i].name, typeof v === 'string' ? v.slice(0, 2000) : v])));
+    return { commande: r.command, total: r.rowCount, lignes };
+  } finally { c.end().catch(() => {}); }
+}
+async function decrire(schema, nom) {
+  const { sql, ...t } = await structure(schema, nom);
+  const index = (await bassin.query('select indexdef from pg_indexes where schemaname=$1 and tablename=$2', [schema, nom])).rows.map((x) => x.indexdef);
+  const acces = (await bassin.query('select policyname nom, cmd action, roles::text roles, qual condition, with_check verification from pg_policies where schemaname=$1 and tablename=$2', [schema, nom])).rows;
+  return { ...t, index, acces };
+}
+const transfert = creerTransfert({ dossier: conf.sauvegardes, stockage: conf.stockage, cle: conf.service, bassin, refuse });
+const demanderSauvegarde = async () => { await fsp.writeFile(path.join(conf.sauvegardes, '.demande'), new Date().toISOString()); return { ok: true }; };
+async function mcp(req, res) {
+  if (!conf.mcp) refuse(404, 'L’accès MCP est coupé.');
+  const o = req.headers.origin; if (o && (!URL.canParse(o) || new URL(o).host !== req.headers.host)) refuse(403, 'Demande refusée.');
+  const ip = `mcp ${adresseDe(req)}`; freine(ip);
+  if (!egal(req.headers.authorization || '', `Bearer ${conf.mcp}`)) { note(ip); refuse(401, 'Jeton MCP incorrect.'); }
+  echecs.delete(ip);
+  if (req.method !== 'POST') { res.setHeader('allow', 'POST'); refuse(405, 'Utilisez POST.'); }
+  await repondreMcp(req, res, await corps(req), { etat, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, ecriture: conf.mcpEcrit });
+}
+
+/* ---------- comptes et fichiers ---------- */
+const uuid = (v) => (/^[0-9a-f-]{36}$/i.test(v) ? v : refuse(400, 'Compte inconnu.'));
+async function listeComptes(q) {
+  const p = new URLSearchParams({ page: String(Number(q.get('page') || 0) + 1), per_page: '50' });
+  if (q.get('texte')) p.set('filter', q.get('texte'));
+  const { d, h } = await interne(conf.auth, `/admin/users?${p}`);
+  return {
+    total: Number(h.get('x-total-count')) || d.users.length,
+    comptes: d.users.map((u) => ({ id: u.id, courriel: u.email || u.phone || 'Anonyme', cree: u.created_at, vu: u.last_sign_in_at || null, confirme: !!(u.email_confirmed_at || u.phone_confirmed_at), bloque: !!u.banned_until && new Date(u.banned_until) > new Date(), via: u.app_metadata?.provider || 'email' })),
+  };
+}
+const seau = (v) => encodeURIComponent(v || refuse(400, 'Dossier manquant.'));
+function chemin(v) {
+  const p = String(v || '').split('/').filter(Boolean);
+  if (!p.length || p.some((x) => x === '.' || x === '..')) refuse(400, 'Chemin invalide.');
+  return p.map(encodeURIComponent).join('/');
+}
+
+/* ---------- routes ---------- */
+const J = JSON.stringify;
+async function api(req, res, url) {
+  const m = req.method; const q = url.searchParams;
+  const p = url.pathname.slice(5).split('/').map(decodeURIComponent);
+  const r = `${m} ${p[0]}`;
+  if (m !== 'GET') {
+    if (req.headers['x-hosta'] !== '1') refuse(403, 'Demande refusée.');
+    const o = req.headers.origin; if (o && new URL(o).host !== req.headers.host) refuse(403, 'Demande refusée.');
+  }
+  if (r === 'POST entree') {
+    const ip = adresseDe(req); freine(ip);
+    if (!egal((await corps(req, 2000)).motDePasse ?? '', conf.motDePasse)) { note(ip); refuse(401, 'Mot de passe incorrect.'); }
+    echecs.delete(ip); res.setHeader('set-cookie', biscuit(nouvelleSession(), DUREE)); return { ok: true };
+  }
+  if (!sessionValide(req)) refuse(401, 'Session terminée.');
+  switch (r) {
+    case 'POST sortie': res.setHeader('set-cookie', biscuit('', 0)); return { ok: true };
+    case 'GET etat': return etat();
+    case 'GET tables': return p[1] ? lignes(p[1], p[2], q) : tables();
+    case 'POST tables': case 'PATCH tables': case 'DELETE tables': return ecrireLigne(m, p[1], p[2], await corps(req));
+    case 'POST acces': return acces(p[1], p[2], (await corps(req)).ouvrir === true);
+    case 'POST requete': return requete(await corps(req));
+    case 'GET comptes': return listeComptes(q);
+    case 'POST comptes': {
+      const d = await corps(req);
+      if (p[2] === 'lien') { await interne(conf.auth, '/recover', { method: 'POST', body: J({ email: d.courriel }) }); return { ok: true }; }
+      await interne(conf.auth, '/admin/users', { method: 'POST', body: J({ email: d.courriel, password: d.motDePasse, email_confirm: true }) }); return { ok: true };
+    }
+    case 'PATCH comptes': await interne(conf.auth, `/admin/users/${uuid(p[1])}`, { method: 'PUT', body: J({ ban_duration: (await corps(req)).bloque ? '876000h' : 'none' }) }); return { ok: true };
+    case 'DELETE comptes': await interne(conf.auth, `/admin/users/${uuid(p[1])}`, { method: 'DELETE', body: J({ should_soft_delete: false }) }); return { ok: true };
+    case 'GET fichiers': {
+      if (!p[1]) return (await interne(conf.stockage, '/bucket')).d.map((b) => ({ nom: b.name, id: b.id, public: b.public }));
+      const prefixe = (q.get('dans') || '').replace(/^\/+|\/+$/g, '');
+      const { d } = await interne(conf.stockage, `/object/list/${seau(p[1])}`, { method: 'POST', body: J({ prefix: prefixe ? `${prefixe}/` : '', limit: 500, offset: 0, sortBy: { column: 'name', order: 'asc' } }) });
+      return d.filter((f) => f.name !== '.emptyFolderPlaceholder').map((f) => ({ nom: f.name, dossier: !f.id, taille: f.metadata?.size ?? null, type: f.metadata?.mimetype ?? null, date: f.updated_at }));
+    }
+    case 'POST fichiers': {
+      if (!p[1]) { const d = await corps(req); await interne(conf.stockage, '/bucket', { method: 'POST', body: J({ id: d.nom, name: d.nom, public: !!d.public }) }); return { ok: true }; }
+      if (Number(req.headers['content-length'] || 0) > conf.tailleMax) refuse(413, 'Fichier trop gros.');
+      await interne(conf.stockage, `/object/${seau(p[1])}/${chemin(q.get('chemin'))}`, { method: 'POST', body: Readable.toWeb(req), duplex: 'half', headers: { 'content-type': req.headers['content-type'] || 'application/octet-stream', 'cache-control': 'max-age=31536000', 'x-upsert': q.get('remplacer') === '1' ? 'true' : 'false' } });
+      return { ok: true };
+    }
+    case 'DELETE fichiers': await interne(conf.stockage, `/object/${seau(p[1])}`, { method: 'DELETE', body: J({ prefixes: [decodeURIComponent(chemin(q.get('chemin')))] }) }); return { ok: true };
+    case 'GET sauvegardes': {
+      if (!p[1]) return etatSauvegarde();
+      const f = (await listeSauvegardes()).find((x) => x.nom === p[1]) || refuse(404, 'Sauvegarde introuvable.');
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': f.taille, 'content-disposition': `attachment; filename="${f.nom}"` });
+      fs.createReadStream(path.join(conf.sauvegardes, f.nom)).on('error', () => res.destroy()).pipe(res); return undefined;
+    }
+    case 'POST sauvegardes': return demanderSauvegarde();
+    case 'GET transfert': return transfert.etat();
+    case 'POST transfert': return transfert.lancer(await corps(req, 20000));
+    case 'GET branchement': return { adresse: conf.adresse, clePublique: conf.clePublique, mcp: !!conf.mcp, mcpEcrit: conf.mcpEcrit };
+    case 'POST branchement': return p[1] === 'mcp' ? { jeton: conf.mcp } : { cleSecrete: conf.cleSecrete };
+    default: return refuse(404, 'Page inconnue.');
+  }
+}
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+async function fichierStatique(url, res) {
+  let f = path.normalize(path.join(PUBLIC, decodeURIComponent(url.pathname)));
+  if (!f.startsWith(PUBLIC + path.sep) || !TYPES[path.extname(f)]) f = path.join(PUBLIC, 'index.html');
+  try {
+    const d = await fsp.readFile(f);
+    res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'cache-control': f.endsWith('.woff2') ? 'public, max-age=31536000' : 'no-cache' }); res.end(d);
+  } catch { res.writeHead(404); res.end(); }
+}
+const ERREURS_PG = { 25006: 'Lecture seule : activez l’écriture pour lancer cette requête.', 57014: 'Requête trop longue, arrêtée.', 23505: 'Cette valeur existe déjà.', 23503: 'Une autre table dépend de cette ligne.', 23502: 'Une colonne obligatoire est vide.' };
+
+const serveur = http.createServer(async (req, res) => {
+  res.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'no-referrer'); res.setHeader('x-frame-options', 'DENY');
+  try {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/sante') { res.end('ok'); return; }
+    if (url.pathname === '/mcp') { await mcp(req, res); return; }
+    if (!url.pathname.startsWith('/api/')) { await fichierStatique(url, res); return; }
+    const d = await api(req, res, url);
+    if (d !== undefined) { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(J(d)); }
+  } catch (e) {
+    if (res.headersSent) { res.destroy(); return; }
+    const estPg = typeof e.code === 'string' && /^[0-9A-Z]{5}$/.test(e.code) && e.severity;
+    const reseau = !estPg && !(e instanceof Erreur) && /ECONN|ENOTFOUND|timeout|terminated/i.test(`${e.code} ${e.message}`);
+    const code = e instanceof Erreur ? e.code : estPg ? 400 : reseau ? 503 : e instanceof URIError ? 400 : 500;
+    if (code === 500) console.error(e);
+    const message = e instanceof Erreur ? e.message : estPg ? (ERREURS_PG[e.code] || e.message) : reseau ? 'La base de données ne répond pas.' : 'Erreur interne.';
+    res.writeHead(code, { 'content-type': 'application/json', connection: 'close' }); res.end(J({ erreur: message, position: estPg ? Number(e.position) || null : null }));
+  }
+});
+serveur.listen(conf.port, () => console.log(`Console prête sur le port ${conf.port}`));
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { serveur.close(); bassin.end().finally(() => process.exit(0)); });

@@ -1,0 +1,7 @@
+{
+  "name": "hosta",
+  "description": "Installe votre propre Supabase sur votre VPS, y transfère un projet existant et branche Claude dessus.",
+  "version": "0.1.0",
+  "author": { "name": "Studio Echelon" },
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,16 @@
+Hosta
+Copyright 2026 Studio Echelon
+
+Hosta n'est ni fait, ni soutenu, ni vérifié par Supabase. « Supabase » est une marque de Supabase Inc.,
+citée ici seulement pour dire avec quoi Hosta fonctionne.
+
+L'installateur télécharge ces logiciels depuis leurs sources officielles, sans les modifier :
+  Supabase (configuration Docker), Realtime, Storage, Supavisor   Apache-2.0
+  Supabase Auth, Edge Runtime, PostgREST                          MIT
+  supabase/postgres                                               PostgreSQL
+  Envoy, Caddy, imgproxy                                          Apache-2.0
+
+Inclus dans la console :
+  Polices Gabarito, Figtree et Geist Mono                         OFL-1.1 (console/public/polices)
+  Icônes Lucide                                                   ISC, Copyright Lucide Contributors
+  node-postgres, SDK MCP officiel, Zod (installés par npm)       MIT

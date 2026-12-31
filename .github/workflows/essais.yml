@@ -1,0 +1,42 @@
+name: Essais
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --prefix console
+      - run: npm ci --prefix essais
+      - name: Outils PostgreSQL 17
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-17
+      - run: npm test --prefix essais
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+  installation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: echo "127.0.0.1 api.localhost console.localhost site.localhost" | sudo tee -a /etc/hosts
+      - run: sudo sh installer.sh --local
+      - name: Compte, API, fichiers, sauvegarde et restauration
+        run: |
+          N=$(command -v node)
+          sudo sh -c "cd /opt/hosta && $N $GITHUB_WORKSPACE/essais/complet.mjs"
+      - name: 250 visiteurs en même temps
+        run: |
+          N=$(command -v node)
+          sudo sh -c "cd /opt/hosta && sh $GITHUB_WORKSPACE/essais/mesure.sh $GITHUB_WORKSPACE $N"
+      - if: failure()
+        run: sudo sh -c "cd /opt/hosta && docker compose ps -a && docker compose logs --tail 60"
