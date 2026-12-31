@@ -167,7 +167,6 @@ async function etat() {
   const alertes = [];
   if (mem.utilise / mem.total > 0.88) alertes.push('La mémoire est presque pleine');
   if (disque && disque.utilise / disque.total > 0.85) alertes.push('Le disque est presque plein');
-  if (cpuPart > 0.9) alertes.push('Le processeur est au maximum');
   if (base && base.connexions / base.connexions_max > 0.8) alertes.push('Trop de connexions à la base');
   if (s.erreur) alertes.push('La dernière sauvegarde a échoué');
   else if (!s.liste[0]) alertes.push('Aucune sauvegarde pour l’instant');
