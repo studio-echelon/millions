@@ -40,9 +40,12 @@ const VIFS = [
     texte: (o) => [`${nb(o.objet)} inscriptions en une heure`, `D'habitude, c'est environ ${nb(o.moyenne)} par heure. Un succès, ou des robots.`, 'Regarder les adresses dans Comptes ; au besoin, exiger la confirmation par courriel ou un captcha'], unique: true },
 ];
 
-export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUrl, heures, periode = 30000 }) {
+// Un pic de quelques secondes n'est pas un problème : ces quatre-là doivent durer avant d'alerter, et rester calmes autant avant d'être dits réglés.
+const CHARGE = new Set(['processeur', 'memoire', 'connexions', 'guichet-plein']);
+
+export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUrl, heures, periode = 30000, duree = 180000 }) {
   const F = path.join(dossier, '.veille.json');
-  let m = null; let vu = {}; let dernier = 0; let dernierFond = 0; let fond = []; let enCours = null; let fondCasse = false;
+  let m = null; let vu = {}; const haut = {}; const calme = {}; let dernier = 0; let dernierFond = 0; let fond = []; let enCours = null; let fondCasse = false;
   const lire = async () => { if (m) return; try { m = JSON.parse(await fsp.readFile(F, 'utf8')); } catch { m = {}; } m.ouverts ||= {}; m.journal ||= []; m.mesures ||= []; };
   const garder = async () => { await fsp.writeFile(`${F}.neuf`, JSON.stringify(m), { mode: 0o600 }); await fsp.rename(`${F}.neuf`, F); };
 
@@ -102,13 +105,15 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
     // Base injoignable : on ne sait plus rien d'elle, donc on ne déclare rien de réglé la concernant.
     const deBase = (cle) => [...CONTROLES, ...VIFS].some((c) => cle.split(':')[0] === c.cle) || cle.startsWith('lente:');
     const quand = new Date().toISOString(); const neufs = []; const finis = []; const suite = {};
+    for (const c of CHARGE) if (la.has(c)) { haut[c] ??= Date.now(); delete calme[c]; } else { calme[c] ??= Date.now(); delete haut[c]; }
     for (const [cle, x] of la) {
       if (m.ouverts[cle]) { const change = m.ouverts[cle].gravite !== x.gravite && x.gravite === 'urgent'; m.ouverts[cle] = { ...x, depuis: m.ouverts[cle].depuis }; if (change) neufs.push(x); continue; }
+      if (CHARGE.has(cle)) { if (Date.now() - haut[cle] >= duree) { m.ouverts[cle] = { ...x, depuis: new Date(haut[cle]).toISOString() }; neufs.push(x); } continue; }
       suite[cle] = (vu[cle] || 0) + 1; // deux passages de suite avant d'y croire, sauf réglage de la base
       if (suite[cle] >= 2 || tout || deBase(cle) && !VIFS.some((v) => v.cle === cle)) { m.ouverts[cle] = { ...x, depuis: quand }; delete suite[cle]; neufs.push(x); }
     }
     vu = suite;
-    for (const [cle, x] of Object.entries(m.ouverts)) if (!la.has(cle) && (baseLue || !deBase(cle))) { delete m.ouverts[cle]; finis.push(x); }
+    for (const [cle, x] of Object.entries(m.ouverts)) if (!la.has(cle) && (baseLue || !deBase(cle)) && !(CHARGE.has(cle) && Date.now() - calme[cle] < duree)) { delete m.ouverts[cle]; finis.push(x); }
     for (const x of neufs) m.journal.unshift({ quand, quoi: 'apparu', gravite: x.gravite, titre: x.titre });
     for (const x of finis) m.journal.unshift({ quand, quoi: 'réglé', gravite: x.gravite, titre: x.titre });
     m.journal = m.journal.slice(0, 300);

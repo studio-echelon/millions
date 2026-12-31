@@ -41,12 +41,13 @@ export function facettes(angle, etats = {}, t = 1) {
   }
   return sortie;
 }
-export const CADRE = [-1.12, -0.62, 2.24, 1.78]; const TEINTES = { noir: '#0b0c0f', bleu: '#1237d4', rouge: '#e5341f' }; let montre = false;
+export const CADRE = [-1.12, -0.62, 2.24, 1.78]; let montre = false;
 /** @param {Record<string, boolean>} etats service → en marche */
 export function diamant(etats = {}) {
   const c = document.createElement('canvas'); c.className = 'diamant'; c.setAttribute('aria-hidden', 'true'); c.width = 1120; c.height = 890; const g = c.getContext('2d');
   const calme = matchMedia('(prefers-reduced-motion:reduce)').matches; const debut = performance.now(); const assemble = !calme && !montre; montre = true; let vu = false; let avant = 0;
   const trace = (h) => {
+    const style = getComputedStyle(document.documentElement); const TEINTES = { noir: style.getPropertyValue('--encre'), bleu: style.getPropertyValue('--bleu'), rouge: style.getPropertyValue('--alerte') };
     const k = c.width / CADRE[2]; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, -CADRE[0] * k, -CADRE[1] * k);
     for (const f of facettes(calme ? 0.2 : 0.2 + h / 9000, etats, assemble ? Math.min(1, (h - debut) / 1500) : 1)) { g.fillStyle = TEINTES[f.genre]; g.beginPath(); for (let i = 0; i < f.points.length; i += 3) { g.moveTo(f.points[i] + f.points[i + 2], f.points[i + 1]); g.arc(f.points[i], f.points[i + 1], f.points[i + 2], 0, TAU); } g.fill(); }
   };

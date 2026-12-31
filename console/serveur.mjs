@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { repondreMcp } from './mcp.mjs';
 import { creerTransfert } from './transfert.mjs';
+import { creerActivite } from './activite.mjs';
 import { creerVeille } from './veille.mjs';
 
 const E = process.env;
@@ -283,6 +284,16 @@ async function requeteUnique({ sql, ecriture }) {
     return { commande: r.command, total: r.rowCount, lignes };
   } finally { c.end().catch(() => {}); }
 }
+/** Toutes les tables avec leurs colonnes et leurs liens : la carte, et les mots proposés par l'éditeur. */
+async function carte() {
+  return (await bassin.query(`select n.nspname schema, c.relname nom, c.relrowsecurity rls, json_agg(json_build_object('nom',a.attname,'type',format_type(a.atttypid,a.atttypmod),
+      'cle',coalesce(a.attnum=any(k.conkey),false),'vers',f.vers) order by a.attnum) colonnes
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace join pg_attribute a on a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
+    left join pg_constraint k on k.conrelid=c.oid and k.contype='p'
+    left join lateral (select json_build_object('schema',n2.nspname,'nom',c2.relname,'colonne',a2.attname) vers from pg_constraint x join pg_class c2 on c2.oid=x.confrelid join pg_namespace n2 on n2.oid=c2.relnamespace
+      join pg_attribute a2 on a2.attrelid=c2.oid and a2.attnum=x.confkey[array_position(x.conkey,a.attnum)] where x.conrelid=c.oid and x.contype='f' and a.attnum=any(x.conkey) limit 1) f on true
+    where c.relkind in ('r','p') and not c.relispartition and n.nspname not in (${INTERNES}) and n.nspname !~ '^pg_' group by 1,2,3 order by n.nspname='public' desc, 1, 2`)).rows;
+}
 async function decrire(schema, nom) {
   const { sql, ...t } = await structure(schema, nom);
   const index = (await bassin.query('select indexdef from pg_indexes where schemaname=$1 and tablename=$2', [schema, nom])).rows.map((x) => x.indexdef);
@@ -290,6 +301,7 @@ async function decrire(schema, nom) {
   return { ...t, index, acces };
 }
 const transfert = creerTransfert({ dossier: conf.sauvegardes, stockage: conf.stockage, cle: conf.service, bassin, refuse });
+const activite = creerActivite({ bassin, memoire, cpu: () => cpuPart, periode: Number(E.MILLIONS_ACTIVITE_MS) || 60000 });
 const veille = creerVeille({ dossier: conf.sauvegardes, etat, bassin, nom: conf.adresse || conf.nom, alerteUrl: E.MILLIONS_ALERTE_URL, battementUrl: E.MILLIONS_BATTEMENT_URL, heures: conf.heures, periode: Number(E.MILLIONS_VEILLE_MS) || undefined });
 veille.demarrer();
 
@@ -366,6 +378,9 @@ async function api(req, res, url) {
   switch (r) {
     case 'POST sortie': res.setHeader('set-cookie', biscuit('', 0)); return { ok: true };
     case 'GET etat': return { ...await etat(), veille: veille.resume() };
+    case 'GET activite': return activite.lire();
+    case 'GET carte': return carte();
+    case 'GET structure': return decrire(p[1], p[2]);
     case 'GET modeles': return modeles();
     case 'POST modeles': return poserModele(p[1]);
     case 'GET tables': return p[1] ? lignes(p[1], p[2], q) : tables();

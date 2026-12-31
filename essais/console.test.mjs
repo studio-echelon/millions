@@ -2,9 +2,9 @@ import { test, before, after } from 'node:test'; import assert from 'node:assert
 import { banc } from './banc.mjs';
 let b; let jeton;
 const ap = async (m, c, d, h = {}) => { const r = await fetch(`${b.url}/api/${c}`, { method: m, headers: { cookie: jeton || '', 'x-millions': '1', ...h }, body: d === undefined ? undefined : typeof d === 'string' ? d : JSON.stringify(d) }); return { s: r.status, d: await r.json().catch(() => null), h: r.headers }; };
-before(async () => { b = await banc({ port: 4200, panne: ['FONCTIONS'] }); }); after(() => b.fin());
+process.env.MILLIONS_ACTIVITE_MS = '300'; before(async () => { b = await banc({ port: 4200, panne: ['FONCTIONS'] }); }); after(() => b.fin());
 
-test('rien sans mot de passe', async () => { for (const c of ['etat', 'tables', 'comptes', 'branchement', 'sauvegardes']) assert.equal((await ap('GET', c)).s, 401); assert.equal((await ap('POST', 'requete', { sql: 'select 1' })).s, 401); });
+test('rien sans mot de passe', async () => { for (const c of ['etat', 'activite', 'carte', 'structure/public/projets', 'tables', 'comptes', 'branchement', 'sauvegardes']) assert.equal((await ap('GET', c)).s, 401); assert.equal((await ap('POST', 'requete', { sql: 'select 1' })).s, 401); });
 test('session falsifiée refusée', async () => { assert.equal((await ap('GET', 'etat', undefined, { cookie: `millions=${Date.now() + 1e9}.abc.fausse` })).s, 401); });
 test('entrée', async () => { assert.equal((await ap('POST', 'entree', { motDePasse: 'non' })).s, 401); const r = await ap('POST', 'entree', { motDePasse: 'mot-de-passe-essai' }); assert.equal(r.s, 200); const c = r.h.get('set-cookie'); assert.match(c, /HttpOnly; SameSite=Strict/); jeton = c.split(';')[0]; });
 test('demandes venues d’ailleurs refusées', async () => { assert.equal((await ap('POST', 'requete', { sql: 'select 1' }, { 'x-millions': '0' })).s, 403); assert.equal((await ap('POST', 'requete', { sql: 'select 1' }, { origin: 'https://mechant.fr' })).s, 403); });
@@ -37,6 +37,15 @@ test('requêtes', async () => {
   r = await ap('POST', 'requete', { sql: 'selec 1' }); assert.equal(r.d.position, 1);
   r = await ap('POST', 'requete', { sql: 'create table essai(a int)', ecriture: true }); assert.equal(r.d.commande, 'CREATE');
   r = await ap('POST', 'requete', { sql: "select '{\"a\":1}'::jsonb j, now() d, true v, 12 n" }); assert.equal(r.d.lignes[0][0], '{"a":1}'); assert.equal(r.d.lignes[0][2], 'true');
+});
+test('carte et structure', async () => {
+  const { d } = await ap('GET', 'carte'); const s = d.find((x) => x.nom === 'scenes'); assert.deepEqual(s.colonnes.find((c) => c.nom === 'projet_id').vers, { schema: 'public', nom: 'projets', colonne: 'id' });
+  assert.equal(s.colonnes.find((c) => c.nom === 'id').cle, true); assert.equal(s.colonnes.filter((c) => c.vers).length, 1); assert.ok(!d.some((x) => x.schema === 'auth')); assert.ok(d.find((x) => x.nom === 'journal').colonnes.every((c) => !c.cle));
+  const r = await ap('GET', 'structure/public/scenes'); assert.equal(r.d.acces[0].nom, 'lecture'); assert.ok(r.d.index.some((x) => x.includes('scenes_pkey'))); assert.equal((await ap('GET', 'structure/auth/users')).s, 404);
+});
+test('activité : une mesure par passage, des nombres', async () => {
+  let d; for (let i = 0; i < 40 && !(d?.points.length > 1); i++) { await new Promise((ok) => setTimeout(ok, 100)); ({ d } = await ap('GET', 'activite')); }
+  const p = d.points.at(-1); for (const k of ['t', 'requetes', 'connexions', 'processeur', 'memoire']) assert.equal(typeof p[k], 'number', k); assert.ok(p.requetes >= 0 && p.memoire <= 100);
 });
 test('comptes', async () => {
   assert.equal((await ap('POST', 'comptes', { courriel: 'neuf@exemple.fr', motDePasse: 'azertyuiop' })).s, 200); assert.match((await ap('POST', 'comptes', { courriel: 'neuf@exemple.fr', motDePasse: 'azertyuiop' })).d.erreur, /déjà/);

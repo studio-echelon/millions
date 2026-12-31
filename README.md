@@ -8,6 +8,17 @@ Le diamant est fait de milliers de points, un par donnée. Chaque service en tie
 
 ![Deux services en panne](docs/panne.png)
 
+Dans la console :
+
+- **Ctrl K** : chercher une page, une table, une colonne ou une action.
+- **Schéma** : toutes les tables et leurs liens sur une carte qu'on déplace et qu'on agrandit.
+- **Requêtes** : couleurs, propositions au clavier, historique gardé dans votre navigateur, résultat en tableau ou en barres, export CSV.
+- **Tables** : créer une table sans écrire de SQL, modifier une ligne sur le côté, voir colonnes, règles d'accès et index.
+- **Activité** : requêtes, connexions, processeur et mémoire, une mesure par minute sur 24 heures. Elle repart de zéro si la console redémarre.
+- **Clair ou sombre**, sur ordinateur et sur téléphone.
+
+![La carte des tables, en sombre](docs/schema.png)
+
 ## Ce que ça coûte
 
 Prix TTC relevés le 31 décembre 2026, « à partir de ». Vérifiez la durée d'engagement avant de commander.

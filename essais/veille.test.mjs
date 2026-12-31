@@ -1,5 +1,5 @@
 import { test, before, after } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http';
-import { banc } from './banc.mjs';
+import { banc } from './banc.mjs'; import os from 'node:os'; import { creerVeille } from '../console/veille.mjs';
 let b; let c; let biscuit; const recues = []; const dort = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const boite = http.createServer(async (q, r) => { let t = ''; for await (const x of q) t += x; recues.push(t); r.end('ok'); }).listen(4750);
 const mcp = async (name, args = {}) => { const r = await fetch(`${b.url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${'jeton-mcp-essai-'.repeat(3)}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }); const x = (await r.json()).result; assert.ok(!x.isError, x.content[0].text); return JSON.parse(x.content[0].text); };
@@ -12,6 +12,13 @@ after(async () => { await c.end().catch(() => {}); await b.fin(); boite.close();
 test('prévient de lui-même : pas de sauvegarde, pas de copie ailleurs', async () => { await attend(() => recues.join().includes('Aucune sauvegarde') && recues.join().includes('ne quittent pas ce serveur'), 'alerte de sauvegarde'); });
 test('dit quand c’est réglé', async () => { fs.writeFileSync(path.join(b.sauv, 'base-20261231-030000.dump'), 'x'); fs.writeFileSync(path.join(b.sauv, '.copie-externe'), ''); await attend(() => recues.join().includes('Réglé : Aucune sauvegarde') && recues.join().includes('Réglé : Les sauvegardes ne quittent pas'), 'retour au calme'); });
 test('une seule alerte par problème', async () => { const n = recues.length; await dort(2); assert.equal(recues.length, n); assert.equal(recues.join('\n').split('À voir : Aucune sauvegarde.').length - 1, 1); });
+test('un pic ne dérange personne, une vraie surcharge oui, une seule fois', async () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'millions-pic-')); let part = 0.2; const lus = []; const s = http.createServer(async (q, r) => { let t = ''; for await (const x of q) t += x; lus.push(t); r.end(); }).listen(4751);
+  const etat = async () => ({ services: [], memoire: { utilise: 1, total: 10 }, processeur: { part, coeurs: 4 }, sauvegarde: { date: new Date() }, base: null }); fs.writeFileSync(path.join(dossier, '.copie-externe'), '');
+  const v = creerVeille({ dossier, etat, bassin: { query: async () => ({ rows: [] }) }, nom: 'essai', alerteUrl: 'http://localhost:4751/', heures: 1, periode: 1e9, duree: 600 }); const passe = async (ms) => { const fin = Date.now() + ms; while (Date.now() < fin) { await v.bilan(); await dort(0.04); } };
+  await passe(100); part = 1; await passe(250); part = 0.2; await passe(250); part = 1; await passe(250); assert.equal(lus.length, 0, lus.join());
+  await passe(800); assert.equal(lus.length, 1); assert.match(lus[0], /processeur est au maximum/); part = 0.2; await passe(200); part = 1; await passe(200); assert.equal(lus.length, 1); part = 0.2; await passe(1000); assert.equal(lus.length, 2); assert.match(lus[1], /Réglé : Le processeur/); s.close(); s.closeAllConnections();
+});
 test('sauvegarde ratée ou en retard', async () => {
   fs.writeFileSync(path.join(b.sauv, '.erreur'), 'No space left on device'); await attend(() => recues.join().includes('URGENT : La dernière sauvegarde a échoué'), 'échec'); fs.rmSync(path.join(b.sauv, '.erreur'));
   const v = new Date(Date.now() - 5 * 3600e3); fs.utimesSync(path.join(b.sauv, 'base-20261231-030000.dump'), v, v); assert.ok((await mcp('bilan')).problemes.some((x) => x.titre === 'Les sauvegardes ont pris du retard')); fs.writeFileSync(path.join(b.sauv, 'base-20261231-040000.dump'), 'x');

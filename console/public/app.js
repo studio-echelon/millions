@@ -1,28 +1,15 @@
 import { diamant, marque, SERVICES } from './diamant.js';
+import { $, h, nb } from './outils.js';
+import { ic, pose as change } from './icones.js';
+import { editeur } from './editeur.js';
+import { carte } from './carte.js';
+import { activite } from './courbe.js';
 
 /* ---------- petits outils ---------- */
-const $ = (s, d = document) => d.querySelector(s);
-function h(nom, props, ...enfants) {
-  const e = document.createElement(nom);
-  for (const [k, v] of Object.entries(props || {})) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k === 'class') e.className = v;
-    else if (k in e && k !== 'list' && typeof v !== 'string') e[k] = v;
-    else e.setAttribute(k, v === true ? '' : v);
-  }
-  e.append(...enfants.flat(9).filter((x) => x != null && x !== false));
-  return e;
-}
-function ic(nom) {
-  const N = 'http://www.w3.org/2000/svg'; const s = document.createElementNS(N, 'svg'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
-  const u = document.createElementNS(N, 'use'); u.setAttribute('href', `/icones.svg#${nom}`); s.append(u); return s;
-}
-/** « Tout *roule* » : le mot entre étoiles passe en italique. */
+/** « Tout *roule* » : le mot entre étoiles passe en gris. */
 const bel = (t) => t.split('*').map((x, i) => (i % 2 ? h('em', null, x) : x));
 const bt = (texte, icone, onclick, classe = '', plus = {}) => h('button', { type: 'button', class: `bt ${classe}`, onclick, ...plus }, icone && ic(icone), texte);
 const rond = (nom, icone, onclick, classe = 'gris') => h('button', { type: 'button', class: `bt rond ${classe}`, 'aria-label': nom, title: nom, onclick }, ic(icone));
-const nb = (n, d = 0) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
 function poids(o) {
   if (o == null) return ['–', '']; const u = ['o', 'Ko', 'Mo', 'Go', 'To']; let i = 0;
   while (o >= 1000 && i < 4) { o /= 1000; i++; } return [nb(o, o < 10 && i ? 1 : 0), u[i]];
@@ -53,8 +40,8 @@ async function api(methode, chemin, corps) {
 }
 const essaie = (f) => async (...a) => { try { return await f(...a); } catch (e) { if (!e.muet) dire(e.message); } };
 const copie = (t) => essaie(async (e) => {
-  const b = e?.currentTarget; await navigator.clipboard.writeText(t); dire('Copié'); const us = b?.querySelector('use'); if (!us || b.dataset.fait) return;
-  const icone = us.getAttribute('href'); b.dataset.fait = '1'; us.setAttribute('href', '/icones.svg#check'); setTimeout(() => { us.setAttribute('href', icone); delete b.dataset.fait; }, 1600);
+  const b = e?.currentTarget; await navigator.clipboard.writeText(t); dire('Copié'); const s = b?.querySelector('.i'); if (!s || b.dataset.fait) return;
+  const icone = /i-([\w-]+)/.exec(s.getAttribute('class'))[1]; b.dataset.fait = '1'; change(s, 'check'); setTimeout(() => { change(s, icone); delete b.dataset.fait; }, 1600);
 });
 const u = encodeURIComponent;
 
@@ -70,11 +57,13 @@ function fenetre(titre, contenu, { valider = 'Enregistrer', danger = false, acti
   }, h('h2', null, titre), contenu, err, h('div', { class: 'boutons' }, extra?.(() => d.close()), h('button', { type: 'button', class: 'bt gris', onclick: () => d.close() }, 'Annuler'), ok)));
   document.body.append(d); d.showModal(); return d;
 }
+/** Fiche ouverte sur le côté : la table reste visible derrière. */
+const tiroir = (...a) => { const d = fenetre(...a); d.classList.add('tiroir'); return d; };
 const confirme = (titre, texte, valider, action) => fenetre(titre, h('p', null, texte), { valider, danger: true, action });
 const champ = (nom, etiquette, props = {}, note) => h('label', { class: 'c' }, h('span', null, etiquette, note && h('small', null, note)), h('input', { class: 'champ', name: nom, autocomplete: 'off', ...props }));
 
 /* ---------- ossature ---------- */
-const PAGES = [['', 'Vue d’ensemble', 'house', vue], ['tables', 'Tables', 'table-2', pageTables], ['requetes', 'Requêtes', 'square-terminal', requetes], ['comptes', 'Comptes', 'users', comptes], ['fichiers', 'Fichiers', 'folder', fichiers], ['sauvegardes', 'Sauvegardes', 'archive', sauvegardes], ['transfert', 'Transfert', 'download', transfert], ['branchement', 'Branchement', 'plug', branchement]];
+const PAGES = [['', 'Vue d’ensemble', 'house', vue], ['tables', 'Tables', 'table-2', pageTables], ['schema', 'Schéma', 'schema', pageSchema], ['requetes', 'Requêtes', 'square-terminal', requetes], ['comptes', 'Comptes', 'users', comptes], ['fichiers', 'Fichiers', 'folder', fichiers], ['sauvegardes', 'Sauvegardes', 'archive', sauvegardes], ['transfert', 'Transfert', 'download', transfert], ['branchement', 'Branchement', 'plug', branchement]];
 let tic; let tour = 0;
 function va() {
   clearInterval(tic); const n = ++tour;
@@ -83,21 +72,54 @@ function va() {
   let main = $('main');
   if (!main) {
     main = h('main');
-    $('#app').replaceChildren(h('div', { class: 'cadre' }, h('nav', { 'aria-label': 'Pages' }, h('div', { class: 'logo' }, marque(), 'Millions'),
+    $('#app').replaceChildren(h('div', { class: 'cadre' }, h('nav', { 'aria-label': 'Pages' }, h('div', { class: 'logo' }, marque(), 'Millions'), h('button', { type: 'button', class: 'chercher', onclick: palette, 'aria-label': 'Chercher partout' }, ic('search'), h('span', null, 'Chercher'), h('kbd', null, TOUCHE)), h('i', { class: 'curseur', 'aria-hidden': 'true' }),
       PAGES.map(([c, nom, i]) => h('a', { href: `#/${c}`, 'data-p': c, 'aria-label': nom, title: nom }, ic(i), h('span', null, nom))),
-      h('button', { type: 'button', class: 'bas', onclick: essaie(async () => { await api('POST', 'sortie'); entree(); }) }, ic('log-out'), 'Sortir')), main));
+      h('button', { type: 'button', class: 'bas theme', onclick: bascule }, ic(sombre() ? 'sun' : 'moon'), h('span', null, sombre() ? 'Clair' : 'Sombre')),
+      h('button', { type: 'button', class: 'sortie', onclick: essaie(async () => { await api('POST', 'sortie'); entree(); }) }, ic('log-out'), 'Sortir')), main));
   }
   for (const a of document.querySelectorAll('nav a')) a.dataset.p === p[0] ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
-  document.title = `${p[1]} · Millions`;
-  let neuf = true;
-  const pose = (...x) => { if (n !== tour) return; main.replaceChildren(...x.flat().filter(Boolean)); if (!neuf) main.classList.remove('entre'); else { neuf = false; main.classList.remove('entre'); void main.offsetWidth; main.classList.add('entre'); } };
+  document.title = `${p[1]} · Millions`; glisseur();
+  let neuf = true; const attente = setTimeout(() => { if (n === tour && neuf) main.replaceChildren(h('div', { class: 'tete' }, h('h1', null, p[1])), squelette()); }, 160); // seulement si le serveur tarde
+  const pose = (...x) => { if (n !== tour) return; clearTimeout(attente); main.replaceChildren(...x.flat().filter(Boolean)); if (!neuf) main.classList.remove('entre'); else { neuf = false; main.classList.remove('entre'); void main.offsetWidth; main.classList.add('entre'); } };
   p[3](pose, suite, () => n === tour).catch((e) => { if (!e.muet) pose(tete(p[1]), h('div', { class: 'erreur' }, e.message)); });
 }
+const squelette = () => h('div', { class: 'bloc squelette', 'aria-hidden': 'true' }, [62, 88, 74, 91, 68, 80].map((x) => { const i = h('i'); i.style.width = `${x}%`; return i; }));
+/** Le fond clair de la page choisie glisse d'un lien à l'autre. */
+function glisseur() { const a = $('nav a[aria-current]'); const c = $('.curseur'); if (!a || !c) return; const neuf = !c.style.width; if (neuf) c.style.transition = 'none'; c.style.width = `${a.offsetWidth}px`; c.style.height = `${a.offsetHeight}px`; c.style.transform = `translate(${a.offsetLeft}px,${a.offsetTop}px)`; if (neuf) { void c.offsetWidth; c.style.transition = ''; } }
+addEventListener('resize', glisseur);
+const sombre = () => document.documentElement.dataset.theme === 'sombre';
+function bascule() {
+  const f = () => { const s = !sombre(); document.documentElement.dataset.theme = s ? 'sombre' : 'clair'; localStorage.setItem('theme', s ? 'sombre' : 'clair'); const b = $('.theme'); if (b) { change($('.i', b), s ? 'sun' : 'moon'); $('span', b).textContent = s ? 'Clair' : 'Sombre'; } };
+  if (document.startViewTransition && !calme.matches) document.startViewTransition(f); else f();
+}
+
+/* ---------- chercher partout ---------- */
+const TOUCHE = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'; let connues = null;
+const apprends = async () => { connues = await api('GET', 'carte'); return connues; };
+const plat = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function palette() {
+  if ($('dialog.palette') || $('.entree')) return; const va2 = (x) => () => { location.hash = x; };
+  const pages = PAGES.map(([c, nom, i]) => [nom, 'Page', i, va2(`#/${c}`)]);
+  const actions = [['Nouvelle table', 'Créer', 'plus', () => nouvelleTable()], ['Nouvelle requête', 'Créer', 'square-terminal', () => { sessionStorage.sql = ''; location.hash = '#/requetes'; if ($('.editeur')) va(); }], ['Sauvegarder maintenant', 'Agir', 'archive', sauver], [sombre() ? 'Passer en clair' : 'Passer en sombre', 'Agir', sombre() ? 'sun' : 'moon', bascule], ['Copier l’adresse du serveur', 'Agir', 'copy', essaie(async () => { const b = await api('GET', 'branchement'); await navigator.clipboard.writeText(b.adresse); dire('Adresse copiée'); })], ['Sortir', 'Agir', 'log-out', essaie(async () => { await api('POST', 'sortie'); entree(); })]];
+  const tables = () => (connues || []).flatMap((t) => [[t.schema === 'public' ? t.nom : `${t.schema}.${t.nom}`, 'Table', 'table-2', va2(`#/tables/${u(t.schema)}/${u(t.nom)}`)]]);
+  const colonnes = () => (connues || []).flatMap((t) => t.colonnes.map((c) => [c.nom, `Colonne de ${t.nom}`, 'columns', va2(`#/tables/${u(t.schema)}/${u(t.nom)}`)]));
+  let vus = []; let ici = 0; const liste = h('div', { class: 'trouves', role: 'listbox' }); const lance = (x) => { d.close(); x[3](); };
+  const champ2 = h('input', { type: 'text', placeholder: 'Une page, une table, une colonne, une action', 'aria-label': 'Chercher partout', autocomplete: 'off', spellcheck: 'false', oninput: () => { ici = 0; trie(); } });
+  const marqueLa = () => [...liste.querySelectorAll('button')].forEach((b, i) => { b.setAttribute('aria-selected', i === ici); if (i === ici) b.scrollIntoView({ block: 'nearest' }); });
+  const trie = () => {
+    const q = plat(champ2.value.trim()); const note = (x) => { const n = plat(x[0]); return n === q ? 0 : n.startsWith(q) ? 1 : n.split(/[\s_.-]/).some((m) => m.startsWith(q)) ? 2 : n.includes(q) ? 3 : 9; };
+    vus = q ? [...pages, ...tables(), ...actions, ...colonnes()].map((x, i) => [note(x), i, x]).filter((x) => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 9).map((x) => x[2]) : matchMedia('(max-width:760px)').matches ? [...pages, ...actions] : [...actions.slice(0, 3), ...tables().slice(0, 5), ...pages.slice(0, 4)];
+    liste.replaceChildren(...(vus.length ? vus.map((x, i) => h('button', { type: 'button', role: 'option', onclick: () => lance(x), onpointermove: () => { if (ici !== i) { ici = i; marqueLa(); } } }, ic(x[2]), h('b', null, x[0]), h('small', null, x[1]))) : [h('p', null, 'Rien à ce nom')])); marqueLa();
+  };
+  const d = h('dialog', { class: 'palette', 'aria-label': 'Chercher partout', onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); }, onkeydown: (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); ici = (ici + (e.key === 'ArrowDown' ? 1 : vus.length - 1)) % Math.max(1, vus.length); marqueLa(); } else if (e.key === 'Enter' && vus[ici]) { e.preventDefault(); lance(vus[ici]); } } }, h('label', null, ic('search'), champ2, h('kbd', null, 'Échap')), liste);
+  document.body.append(d); d.showModal(); trie(); apprends().then(trie, () => {});
+}
+addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); const p = $('dialog.palette'); if (p) p.close(); else if (!$('dialog[open]')) palette(); } });
 const tete = (titre, ...fin) => h('div', { class: 'tete' }, h('h1', null, titre), fin.length ? h('div', { class: 'fin' }, fin) : null);
 const vide = (titre, texte) => h('div', { class: 'vide' }, h('h2', null, titre), h('p', null, texte));
 
 function entree() {
-  clearInterval(tic); tour++;
+  clearInterval(tic); tour++; dernier = null; connues = null; for (const d of document.querySelectorAll('dialog')) d.remove();
   const err = h('p', { class: 'erreur', hidden: true, role: 'alert' });
   $('#app').replaceChildren(h('div', { class: 'entree' },
     h('form', { onsubmit: async (e) => { e.preventDefault(); try { await api('POST', 'entree', { motDePasse: new FormData(e.target).get('m') }); $('#app').replaceChildren(); va(); } catch (x) { err.textContent = x.message; err.hidden = false; if (!calme.matches) $('.entree .champ').animate([0, -8, 8, -5, 5, 0].map((d) => ({ transform: `translateX(${d}px)` })), { duration: 360 }); } } },
@@ -116,10 +138,13 @@ function veille(v) {
 const ouvertes = new Set(); const courbe = (t) => t.replaceAll("'", '’');
 
 /* ---------- vue d'ensemble ---------- */
+let dernier = null; // le dernier état reçu s'affiche tout de suite au retour sur la page, puis s'actualise
 async function vue(pose, _, ici) {
+  const courbe24 = activite(); const mesure = () => api('GET', 'activite').then((r) => { if (ici()) courbe24.mets(r.points); }, () => {});
+  let pierre = null; let etatPierre = ''; const taille = (etats) => { const x = JSON.stringify(etats); if (x !== etatPierre) { etatPierre = x; pierre = diamant(etats); } return pierre; };
   let avant = null; // valeurs déjà affichées : au rafraîchissement, seuls les nombres qui changent bougent
-  const dessine = async () => {
-    const e = await api('GET', 'etat'); if (!ici()) return;
+  const dessine = async (e) => {
+    if (!e) { e = await api('GET', 'etat'); dernier = e; } if (!ici()) return;
     const bas = e.services.filter((s) => !s.ok); const [ent, dec] = e.cout.toFixed(2).split('.'); const a = avant || {}; const v2 = {};
     const phrase = bas.length > 1 ? `${bas.length} services *en panne*` : bas.length ? `${bas[0].nom} *en panne*` : e.alertes.length || e.veille.problemes.some((x) => x.gravite === 'urgent') ? 'À *surveiller*' : 'Tout *roule*';
     const forts = e.veille.problemes.filter((x) => x.gravite !== 'conseil').length;
@@ -132,28 +157,50 @@ async function vue(pose, _, ici) {
     const barre = h('i'); glisse(barre, 'Coût', Math.min(1, e.cout / e.budget));
     pose(h('div', { class: 'vue' },
       h('section', { class: 'scene' }, h('div', null, h('p', { class: 'hote' }, location.hostname), h('h1', { class: 'phrase' }, bel(phrase)), h('p', { class: 'sous' }, sous),
-        h('div', { class: 'services' }, e.services.map((s) => h('span', { class: `service${s.ok ? '' : ' dort'}` }, ic(SERVICES[s.cle]), s.nom, !s.ok && ' en panne')))), diamant(Object.fromEntries(e.services.map((s) => [s.cle, s.ok])))),
+        h('div', { class: 'services' }, e.services.map((s) => h('span', { class: `service${s.ok ? '' : ' dort'}` }, ic(SERVICES[s.cle]), s.nom, !s.ok && ' en panne')))), taille(Object.fromEntries(e.services.map((s) => [s.cle, s.ok])))),
       h('section', { class: 'bloc quatre' }, g(e.comptes == null ? '–' : n1('comptes', e.comptes), '', 'Comptes'), g(e.base ? n1('tables', e.base.tables) : '–', '', 'Tables'), g(...poids(e.base?.taille), 'Dans la base'), g(e.base ? nb(e.base.connexions) : '–', e.base ? `/ ${e.base.connexions_max}` : '', 'Connexions')),
-      veille(e.veille), h('div', { class: 'cote' },
+      courbe24.noeud, veille(e.veille), h('div', { class: 'cote' },
       h('section', { class: 'bloc cout' }, h('h2', null, 'Coût du mois'), e.cout ? [h('div', { class: 'chiffre' }, n1('prix', Number(ent)), h('sup', null, `,${dec} €`)), h('div', { class: 'jauge' }, barre), h('p', null, `sur ${nb(e.budget, 2)} € de budget`)] : h('p', null, 'Indiquez MILLIONS_COUT_MENSUEL dans le fichier .env')),
       h('section', { class: 'bloc charge' }, h('h2', null, 'Charge du serveur'), m('Mémoire', e.memoire.utilise / e.memoire.total, surGo(e.memoire)), m('Processeur', e.processeur.part, `${nb(e.processeur.part * 100)} % de ${e.processeur.coeurs} cœurs`), e.disque && m('Disque', e.disque.utilise / e.disque.total, surGo(e.disque))),
       h('section', { class: 'bloc sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), bt('Sauvegarder', 'archive', sauver)))));
     avant = v2;
   };
-  await dessine(); tic = setInterval(() => dessine().catch(() => {}), 10000);
+  if (dernier) await dessine(dernier); mesure(); await dessine(); if (!ici()) return; tic = setInterval(() => { dessine().catch(() => {}); mesure(); }, 10000);
 }
 const sauver = essaie(async () => { await api('POST', 'sauvegardes'); dire('Sauvegarde lancée'); });
 
 /* ---------- tables ---------- */
-const NOUVELLE = `create table public.ma_table (
-  id bigint generated always as identity primary key,
-  nom text not null,
-  cree_le timestamptz not null default now()
-);
-alter table public.ma_table enable row level security;`;
+const guill = (x) => `"${x.replaceAll('"', '""')}"`;
+function csv(nom, colonnes, lignes) {
+  const c = (v) => (v === null ? '' : /[",;\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v); const a = h('a', { download: `${nom}.csv` });
+  a.href = URL.createObjectURL(new Blob(['\ufeff', [colonnes, ...lignes].map((l) => l.map(c).join(',')).join('\r\n')], { type: 'text/csv' })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const GENRES = [['text', 'Texte'], ['bigint', 'Nombre entier'], ['numeric', 'Nombre à virgule'], ['boolean', 'Oui ou non'], ['timestamptz', 'Date et heure'], ['date', 'Date'], ['jsonb', 'JSON'], ['uuid references auth.users(id) on delete cascade', 'Un compte']];
+/** Créer une table sans écrire de SQL. Le SQL reste visible : c'est lui qui part. */
+async function nouvelleTable() {
+  await apprends().catch(() => {}); const l = [{ nom: 'nom', genre: 'text', oblige: true }];
+  const liens = (connues || []).flatMap((t) => { const k = t.colonnes.filter((c) => c.cle); return k.length === 1 ? [[`${k[0].type} references ${guill(t.schema)}.${guill(t.nom)}(${guill(k[0].nom)}) on delete cascade`, `Lien vers ${t.nom}`]] : []; });
+  const nom = h('input', { class: 'champ', name: 'nom', required: true, placeholder: 'factures', autocomplete: 'off', spellcheck: 'false', maxlength: '60', oninput: () => ecris() }); const date = h('input', { type: 'checkbox', role: 'switch', checked: true, onchange: () => ecris() }); const ouvre = h('input', { type: 'checkbox', role: 'switch', onchange: () => ecris() });
+  const zone = h('div', { class: 'colonnes' }); const apercu = h('pre', { tabindex: '0' });
+  const sql = () => { const T = `public.${guill(nom.value.trim() || 'ma_table')}`; const c = l.filter((x) => x.nom.trim()).map((x) => `  ${guill(x.nom.trim())} ${x.genre}${x.oblige ? ' not null' : ''}`); return `create table ${T} (\n${['  id bigint generated always as identity primary key', ...c, date.checked && '  cree_le timestamptz not null default now()'].filter(Boolean).join(',\n')}\n);\nalter table ${T} enable row level security;`; };
+  const ecris = () => { apercu.textContent = sql(); };
+  const peins = (foyer) => { zone.replaceChildren(...l.map((x, i) => h('div', { class: 'col' }, h('input', { class: 'champ', value: x.nom, placeholder: 'nom_de_colonne', 'aria-label': 'Nom de la colonne', spellcheck: 'false', autocomplete: 'off', maxlength: '60', oninput: (e) => { x.nom = e.target.value; ecris(); } }), h('select', { class: 'champ', 'aria-label': 'Genre', onchange: (e) => { x.genre = e.target.value; ecris(); } }, [...GENRES, ...liens].map(([v, n]) => h('option', { value: v, selected: v === x.genre }, n))), h('label', { class: 'coche' }, h('input', { type: 'checkbox', checked: x.oblige, onchange: (e) => { x.oblige = e.target.checked; ecris(); } }), 'Obligatoire'), rond('Retirer', 'x', () => { l.splice(i, 1); peins(); })))); if (foyer) zone.lastChild?.querySelector('input').focus(); ecris(); };
+  const d = tiroir('Nouvelle table', [h('label', { class: 'c' }, h('span', null, 'Nom'), nom), h('div', { class: 'c' }, h('b', null, 'Colonnes'), h('p', { class: 'aide' }, 'Un numéro unique est ajouté tout seul'), zone, bt('Ajouter une colonne', 'plus', () => { l.push({ nom: '', genre: 'text', oblige: false }); peins(true); }, 'gris')),
+    h('label', { class: 'bascule' }, date, 'Noter la date de création'), h('label', { class: 'bascule' }, ouvre, 'Ouvrir à l’API, protégée tant qu’il n’y a pas de règle'), h('details', { class: 'voir' }, h('summary', null, 'Voir le SQL'), apercu)], {
+    valider: 'Créer', action: async () => {
+      const n = nom.value.trim(); const noms = ['id', ...(date.checked ? ['cree_le'] : []), ...l.map((x) => x.nom.trim()).filter(Boolean)]; const double = noms.find((x, i) => noms.indexOf(x) !== i); if (double) throw new Error(`Deux colonnes s’appellent « ${double} »`);
+      await api('POST', 'requete', { sql: sql(), ecriture: true }); if (ouvre.checked) await api('POST', `acces/public/${u(n)}`, { ouvrir: true }); dire(`Table ${n} créée`); const vers = `#/tables/public/${u(n)}`; if (location.hash === vers) va(); else location.hash = vers;
+    } });
+  d.classList.add('large'); peins(); nom.focus();
+}
+async function pageSchema(pose) {
+  const t = await apprends(); const liens = t.reduce((a, x) => a + x.colonnes.filter((c) => c.vers && t.some((y) => y.schema === c.vers.schema && y.nom === c.vers.nom)).length, 0);
+  if (!t.length) { pose(tete('Schéma'), h('div', { class: 'bloc' }, vide('Pas encore de table', 'La carte se dessine toute seule dès la première'))); return; }
+  pose(tete('Schéma', h('span', { class: 'puce' }, `${nb(t.length)} table${t.length > 1 ? 's' : ''}, ${nb(liens)} lien${liens > 1 ? 's' : ''}`), bt('Nouvelle table', 'plus', () => nouvelleTable(), 'noir')), carte(t, (x) => { location.hash = `#/tables/${u(x.schema)}/${u(x.nom)}`; }));
+}
 async function pageTables(pose, [schema, nom]) {
   const t = await api('GET', 'tables');
-  const creer = bt('Nouvelle table', 'plus', () => { sessionStorage.sql = NOUVELLE; sessionStorage.ecriture = '1'; location.hash = '#/requetes'; }, 'noir');
+  const creer = bt('Nouvelle table', 'plus', () => nouvelleTable(), 'noir'); apprends().catch(() => {});
   const modele = bt('Modèles', 'file', essaie(async () => {
     const l = await api('GET', 'modeles');
     const d = fenetre('Partir d’un modèle', h('div', { class: 'modeles' }, l.map((x) => h('section', null, h('h3', null, x.nom), h('p', null, x.texte), h('div', { class: 'boutons' },
@@ -166,6 +213,7 @@ async function pageTables(pose, [schema, nom]) {
   const zone = h('div', { class: 'bloc grille' });
   const menu = h('div', { class: 'bloc menu' }, t.map((x) => h('button', { type: 'button', 'aria-current': x === active ? 'true' : null, onclick: () => { location.hash = `#/tables/${u(x.schema)}/${u(x.nom)}`; } }, h('span', null, x.schema === 'public' ? x.nom : `${x.schema}.${x.nom}`), h('small', null, poidsT(x.taille)))));
   pose(tete('Tables', modele, creer), h('div', { class: 'deux' }, menu, zone));
+  const la = $('[aria-current]', menu); menu.scrollTo({ left: la.offsetLeft - menu.offsetLeft - 60, top: la.offsetTop - menu.offsetTop - 80 });
   await grille(zone, active);
 }
 function etatAcces(t) {
@@ -174,12 +222,12 @@ function etatAcces(t) {
   return [t.regles ? `Protégée, ${t.regles} règle${t.regles > 1 ? 's' : ''}` : 'Protégée, sans règle', 'lock', 'ok'];
 }
 async function grille(zone, { schema, nom }) {
-  const s = { page: 0, tri: '', sens: 'asc', colonne: '', texte: '' }; const base = `tables/${u(schema)}/${u(nom)}`;
+  const s = { page: 0, tri: '', sens: 'asc', colonne: '', texte: '' }; const base = `tables/${u(schema)}/${u(nom)}`; let vueStructure = false; zone.replaceChildren(squelette());
   const charge = async () => {
     const t = await api('GET', `${base}?${new URLSearchParams(s)}`); s.colonne ||= (t.colonnes.find((c) => /text|char/.test(c.type)) || t.colonnes[0])?.nom || '';
     const [mot, icone, ton] = etatAcces(t); const cle = t.colonnes.some((c) => c.cle);
     const recharge = essaie(charge);
-    const fiche = (l) => fenetre(l ? 'Modifier la ligne' : 'Ajouter une ligne', t.colonnes.filter((c) => !c.auto || l).map((c) => {
+    const fiche = (l) => tiroir(l ? 'Modifier la ligne' : 'Ajouter une ligne', t.colonnes.filter((c) => !c.auto || l).map((c) => {
       const v = l ? l[t.colonnes.indexOf(c)] : null; const trop = v !== null && v.length > t.long;
       const facultatif = c.defaut ? `vide = ${c.defaut.slice(0, 32)}` : c.obligatoire ? '' : 'vide = null';
       if (c.type === 'boolean') return h('label', { class: 'c' }, h('span', null, c.nom, h('small', null, c.type)), h('select', { class: 'champ', name: c.nom }, [['', facultatif || 'choisir'], ['true', 'oui'], ['false', 'non']].map(([a, b]) => h('option', { value: a, selected: v === a }, b))));
@@ -202,12 +250,27 @@ async function grille(zone, { schema, nom }) {
     const acces = () => (t.api
       ? confirme(`Fermer ${nom} à l’API ?`, 'Vos sites ne pourront plus lire ni écrire dans cette table. La clé secrète du serveur garde son accès.', 'Fermer', async () => { await api('POST', `acces/${u(schema)}/${u(nom)}`, { ouvrir: false }); await charge(); })
       : fenetre(`Ouvrir ${nom} à l’API ?`, h('p', null, 'La protection ligne par ligne est activée en même temps : tant que vous n’écrivez pas de règle, personne ne voit rien.'), { valider: 'Ouvrir', action: async () => { await api('POST', `acces/${u(schema)}/${u(nom)}`, { ouvrir: true }); await charge(); } }));
+    const onglets = () => h('div', { class: 'onglets page', role: 'group', 'aria-label': 'Affichage' }, [['Données', false], ['Structure', true]].map(([mot2, x]) => h('button', { type: 'button', 'aria-pressed': String(vueStructure === x), onclick: () => { vueStructure = x; recharge(); } }, mot2)));
+    const exporte = essaie(async () => {
+      const tout = []; const pages = Math.min(200, Math.ceil(t.total / t.par)); // dix mille lignes au plus : au-delà, une sauvegarde est faite pour ça
+      for (let i = 0; i < pages; i++) { if (i % 5 === 0 && pages > 5) dire(`Export : ${nb(i * t.par)} lignes sur ${nb(t.total)}`); tout.push(...(await api('GET', `${base}?${new URLSearchParams({ ...s, page: i })}`)).lignes); }
+      const coupes = tout.some((l) => l.some((v) => v !== null && v.length > t.long)); csv(nom, t.colonnes.map((c) => c.nom), tout);
+      dire(`${nb(tout.length)} lignes exportées${t.total > tout.length ? ` sur ${nb(t.total)}` : ''}${coupes ? `. Les textes de plus de ${nb(t.long)} caractères sont coupés` : ''}`);
+    });
+    if (vueStructure) {
+      const d = await api('GET', `structure/${u(schema)}/${u(nom)}`);
+      zone.replaceChildren(h('div', { class: 'barre' }, h('h2', { class: 'nom' }, nom), h('button', { type: 'button', class: `puce ${ton}`, onclick: acces }, ic(icone), mot)), onglets(), h('div', { class: 'structure' },
+        h('section', null, h('h3', null, 'Colonnes'), d.colonnes.map((c) => h('div', { class: 'ligne' }, h('b', null, c.nom), h('code', null, c.type), c.cle && h('span', { class: 'puce ok' }, 'Clé'), c.obligatoire && !c.cle && h('span', { class: 'puce' }, 'Obligatoire'), c.defaut && h('small', null, `par défaut ${c.defaut}`)))),
+        h('section', null, h('h3', null, 'Règles d’accès'), d.acces.length ? d.acces.map((r) => h('div', { class: 'regle' }, h('b', null, r.nom), h('small', null, `${{ SELECT: 'Lire', INSERT: 'Ajouter', UPDATE: 'Modifier', DELETE: 'Supprimer', ALL: 'Tout' }[r.action] || r.action}, pour ${r.roles.replace(/[{}]/g, '').replaceAll(',', ', ')}`), (r.condition || r.verification) && h('code', null, r.condition || r.verification))) : h('p', null, t.rls ? 'Aucune : personne ne voit rien depuis l’API' : t.api ? 'La protection est coupée : tout Internet peut lire cette table' : 'Aucune, et la table est fermée à l’API : seul votre serveur y accède')),
+        h('section', null, h('h3', null, 'Index'), d.index.length ? d.index.map((x) => h('code', null, x)) : h('p', null, 'Aucun'))));
+      return;
+    }
     const cherche = h('input', { class: 'champ', type: 'search', value: s.texte, placeholder: 'Chercher', 'aria-label': 'Chercher' });
     const max = Math.max(0, Math.ceil(t.total / t.par) - 1);
     zone.replaceChildren(
       h('div', { class: 'barre' }, h('h2', { class: 'nom' }, nom), h('button', { type: 'button', class: `puce ${ton}`, onclick: acces }, ic(icone), mot),
         h('form', { onsubmit: (e) => { e.preventDefault(); s.texte = cherche.value; s.page = 0; recharge(); } }, h('select', { class: 'champ', 'aria-label': 'Colonne', onchange: (e) => { s.colonne = e.target.value; } }, t.colonnes.map((c) => h('option', { value: c.nom, selected: c.nom === s.colonne }, c.nom))), cherche),
-        bt('Ajouter', 'plus', () => fiche(null), 'gris')),
+        rond('Exporter en CSV', 'download', exporte), bt('Ajouter', 'plus', () => fiche(null), 'gris')), onglets(),
       h('div', { class: 'defile', tabindex: '0' }, h('table', null, h('thead', null, h('tr', null, t.colonnes.map((c) => h('th', { 'aria-sort': s.tri === c.nom ? (s.sens === 'asc' ? 'ascending' : 'descending') : null }, h('button', { type: 'button', onclick: () => { s.sens = s.tri === c.nom && s.sens === 'asc' ? 'desc' : 'asc'; s.tri = c.nom; s.page = 0; recharge(); } }, c.nom, h('small', null, c.type)))))),
         h('tbody', null, t.lignes.map((l) => h('tr', { class: cle ? 'clic' : '', tabindex: cle ? '0' : null, onclick: () => cle && fiche(l), onkeydown: (e) => { if (cle && e.key === 'Enter') fiche(l); } }, l.map((v, i) => h('td', { class: v === null ? 'nul' : /text|char/.test(t.colonnes[i].type) ? 't' : '' }, v === null ? 'null' : v.slice(0, 160))))))), !t.lignes.length && vide(s.texte ? 'Rien trouvé' : 'Table vide', s.texte ? 'Essayez une autre colonne' : 'Ajoutez une ligne pour commencer')),
       h('div', { class: 'pied' }, `${t.estime ? 'Environ ' : ''}${nb(t.total)} ligne${t.total > 1 ? 's' : ''}`, max > 0 && h('div', { class: 'fin' }, h('span', { class: 'puce' }, `${s.page + 1} / ${nb(max + 1)}`), h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page précédente', disabled: !s.page, onclick: () => { s.page--; recharge(); } }, ic('chevron-left')), h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page suivante', disabled: s.page >= max, onclick: () => { s.page++; recharge(); } }, ic('chevron-right')))));
@@ -216,25 +279,40 @@ async function grille(zone, { schema, nom }) {
 }
 
 /* ---------- requêtes ---------- */
+const PRETES = [
+  ['Tables les plus lourdes', "select relname as table_, pg_size_pretty(pg_total_relation_size(relid)) as taille, n_live_tup as lignes\nfrom pg_stat_user_tables\norder by pg_total_relation_size(relid) desc\nlimit 20;"],
+  ['Ce qui tourne en ce moment', "select pid, state, now() - query_start as depuis, left(query, 120) as requete\nfrom pg_stat_activity\nwhere state <> 'idle' and pid <> pg_backend_pid()\norder by query_start;"],
+  ['Index jamais utilisés', "select relname as table_, indexrelname as index_, pg_size_pretty(pg_relation_size(indexrelid)) as taille\nfrom pg_stat_user_indexes\nwhere idx_scan = 0\norder by pg_relation_size(indexrelid) desc;"],
+  ['Tables lues sans index', "select relname as table_, seq_scan as lectures_completes, idx_scan as par_index, n_live_tup as lignes\nfrom pg_stat_user_tables\nwhere seq_scan > coalesce(idx_scan, 0)\norder by seq_tup_read desc\nlimit 20;"],
+];
+const recentes = () => { try { return JSON.parse(localStorage.getItem('requetes') || '[]'); } catch { return []; } };
 async function requetes(pose) {
-  const zone = h('div', { class: 'resultat' });
-  const texte = h('textarea', { spellcheck: 'false', placeholder: 'select * from public.ma_table limit 20;', 'aria-label': 'Requête SQL' }); texte.value = sessionStorage.sql || '';
+  const zone = h('div', { class: 'resultat' }); if (!connues) apprends().catch(() => {});
   const ecrit = h('input', { type: 'checkbox', role: 'switch' }); ecrit.checked = sessionStorage.ecriture === '1'; delete sessionStorage.ecriture;
+  const resultat = (r) => {
+    if (!r.colonnes.length) return h('div', { class: 'pied' }, ic('check'), `${r.commande || 'Fait'}${r.touchees != null ? `, ${nb(r.touchees)} ligne${r.touchees > 1 ? 's' : ''}` : ''} en ${r.ms} ms`);
+    const nombre = r.colonnes.map((_, i) => r.lignes.length > 0 && r.lignes.every((l) => l[i] === null || /^-?\d+(\.\d+)?$/.test(l[i])) && r.lignes.some((l) => l[i] !== null)); const quoi = nombre.lastIndexOf(true); const qui = nombre.indexOf(false); const dessinable = quoi >= 0 && qui >= 0 && r.lignes.length > 1 && r.lignes.length <= 60 && r.lignes.every((l) => Number(l[quoi]) >= 0);
+    const tableau = () => h('div', { class: 'defile', tabindex: '0' }, h('table', null, h('thead', null, h('tr', null, r.colonnes.map((c) => h('th', null, h('span', null, c))))), h('tbody', null, r.lignes.map((l) => h('tr', null, l.map((v) => h('td', { class: v === null ? 'nul' : '' }, v === null ? 'null' : v.slice(0, 200))))))));
+    const barres = () => { const max = Math.max(...r.lignes.map((l) => Number(l[quoi]))) || 1; return h('div', { class: 'barres' }, r.lignes.map((l) => { const i = h('i'); i.style.transform = `scaleX(${Number(l[quoi]) / max})`; return h('div', null, h('span', null, l[qui] ?? 'null'), h('div', null, i), h('b', null, nb(l[quoi] ?? 0, 2))); })); };
+    const corps = h('div', null, tableau()); const vues = h('div', { class: 'onglets', role: 'group', 'aria-label': 'Affichage' }, [['Tableau', tableau], ['Barres', barres]].map(([n, f], i) => h('button', { type: 'button', 'aria-pressed': String(!i), onclick: (e) => { for (const b of vues.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); corps.replaceChildren(f()); } }, n)));
+    return [corps, h('div', { class: 'pied' }, `${nb(r.total)} ligne${r.total > 1 ? 's' : ''} en ${r.ms} ms${r.total > r.lignes.length ? `, les ${r.lignes.length} premières sont affichées` : ''}`, h('div', { class: 'fin' }, dessinable && vues, r.lignes.length > 0 && rond('Exporter en CSV', 'download', () => { csv('resultat', r.colonnes, r.lignes); if (r.total > r.lignes.length) dire(`Les ${r.lignes.length} premières lignes sont exportées`); })))];
+  };
   const lancer = bt('Lancer', 'play', async () => {
-    sessionStorage.sql = texte.value; lancer.disabled = true;
+    const t = ed.texte; const choisi = t.selectionStart !== t.selectionEnd ? t.value.slice(t.selectionStart, t.selectionEnd) : ''; const sql = choisi.trim() ? choisi : t.value; sessionStorage.sql = t.value; if (!sql.trim()) { t.focus(); return; } lancer.disabled = true;
+    const decalage = choisi.trim() ? t.selectionStart : 0; const patience = setTimeout(() => zone.replaceChildren(squelette()), 200);
     try {
-      const r = await api('POST', 'requete', { sql: texte.value, ecriture: ecrit.checked });
-      zone.replaceChildren(h('div', { class: 'bloc grille' }, r.colonnes.length
-        ? [h('div', { class: 'defile', tabindex: '0' }, h('table', null, h('thead', null, h('tr', null, r.colonnes.map((c) => h('th', null, h('span', null, c))))), h('tbody', null, r.lignes.map((l) => h('tr', null, l.map((v) => h('td', { class: v === null ? 'nul' : '' }, v === null ? 'null' : v.slice(0, 200)))))))), h('div', { class: 'pied' }, `${nb(r.total)} ligne${r.total > 1 ? 's' : ''} en ${r.ms} ms${r.total > r.lignes.length ? `, les ${r.lignes.length} premières sont affichées` : ''}`)]
-        : h('div', { class: 'pied' }, ic('check'), `${r.commande || 'Fait'}${r.touchees != null ? `, ${nb(r.touchees)} ligne${r.touchees > 1 ? 's' : ''}` : ''} en ${r.ms} ms`)));
+      const r = await api('POST', 'requete', { sql, ecriture: ecrit.checked }); clearTimeout(patience); zone.replaceChildren(h('div', { class: 'bloc grille' }, resultat(r))); if (r.commande && !/SELECT/.test(r.commande)) apprends().catch(() => {});
+      localStorage.setItem('requetes', JSON.stringify([sql, ...recentes().filter((x) => x !== sql)].slice(0, 15))); liste();
     } catch (e) {
-      if (e.muet) return; zone.replaceChildren(h('div', { class: 'erreur', role: 'alert' }, e.message));
-      if (e.position) { texte.focus(); texte.setSelectionRange(e.position - 1, e.position + 5); }
+      clearTimeout(patience); if (e.muet) return; zone.replaceChildren(h('div', { class: 'erreur', role: 'alert' }, e.message));
+      if (e.position) { t.focus(); t.setSelectionRange(decalage + e.position - 1, decalage + e.position + 5); }
     } finally { lancer.disabled = false; }
   }, 'noir');
-  texte.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); lancer.click(); } });
-  pose(tete('Requêtes'), h('div', { class: 'console' }, texte, h('div', { class: 'barre' }, h('label', { class: 'bascule' }, ecrit, 'Autoriser l’écriture'), lancer)), zone);
-  texte.focus();
+  lancer.append(h('kbd', null, TOUCHE.replace('K', '↵')));
+  const ed = editeur({ valeur: sessionStorage.sql || '', tables: () => connues || [], lancer: () => lancer.click() }); const cote = h('aside', { class: 'bloc menu pretes' });
+  const liste = () => { const r = recentes(); cote.replaceChildren(...[h('h3', null, 'Prêtes à lancer'), PRETES.map(([n, q]) => h('button', { type: 'button', onclick: () => ed.mets(q) }, ic('star'), h('span', null, n))), r.length > 0 && h('h3', null, 'Récentes', rond('Oublier les requêtes récentes', 'trash-2', () => { localStorage.removeItem('requetes'); liste(); }, 'nu')), r.map((q) => h('button', { type: 'button', title: q.slice(0, 400), onclick: () => ed.mets(q) }, ic('clock'), h('span', { class: 'mono' }, q.replace(/\s+/g, ' ').slice(0, 80))))].flat().filter(Boolean)); };
+  liste(); pose(tete('Requêtes'), h('div', { class: 'deux sql' }, cote, h('div', null, h('div', { class: 'console' }, ed.noeud, h('div', { class: 'barre' }, h('label', { class: 'bascule' }, ecrit, 'Autoriser l’écriture'), lancer)), zone)));
+  ed.texte.focus();
 }
 
 /* ---------- comptes ---------- */
