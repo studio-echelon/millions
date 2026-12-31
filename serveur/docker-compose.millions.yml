@@ -1,26 +1,53 @@
 # Surcouche Millions, posée sur le docker-compose.yml officiel de Supabase.
-# Demande Docker Compose 2.24.4 ou plus récent (balises !reset et !override).
+# Les chemins partent du dossier supabase/. Demande Docker Compose 2.24.4 ou plus récent (balises !reset et !override).
+
+# Sans limite, les journaux de Docker finissent par remplir le disque.
+x-journal: &journal
+  driver: json-file
+  options: { max-size: 20m, max-file: "5" }
+
 services:
   # Studio s'allume avec COMPOSE_PROFILES=studio dans le .env (fait par l'installateur, sauf --sans-studio).
   studio:
     profiles: [studio]
+    logging: *journal
   meta:
     profiles: [studio]
+    logging: *journal
 
   # Seul Caddy est ouvert sur Internet. Docker passe à travers le pare-feu : ne publiez rien d'autre.
   api-gw:
     ports: !reset []
+    logging: *journal
   supavisor:
+    logging: *journal
+    # Il demande 100 000 fichiers ouverts et refuse de démarrer si Docker lui en donne moins.
+    ulimits:
+      nofile: { soft: 100000, hard: 100000 }
     ports: !override
       - 127.0.0.1:${POSTGRES_PORT}:5432
       - 127.0.0.1:${POOLER_PROXY_PORT_TRANSACTION}:6543
 
+  auth:
+    logging: *journal
+    environment:
+      # L'adresse du visiteur, écrite par Caddy : sans elle, les essais de mot de passe ne sont pas freinés.
+      GOTRUE_RATE_LIMIT_HEADER: X-Forwarded-For
+
   storage:
+    logging: *journal
     environment:
       FILE_SIZE_LIMIT: ${MILLIONS_FICHIER_MAX:-209715200}
 
+  db: { logging: *journal }
+  rest: { logging: *journal }
+  realtime: { logging: *journal }
+  imgproxy: { logging: *journal }
+  functions: { logging: *journal }
+
   caddy:
     container_name: millions-caddy
+    logging: *journal
     image: caddy:2-alpine
     restart: unless-stopped
     ports:
@@ -31,16 +58,18 @@ services:
       MILLIONS_API: ${MILLIONS_API}
       MILLIONS_CONSOLE: ${MILLIONS_CONSOLE}
     volumes:
-      - ./millions/serveur/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./sites:/etc/caddy/sites:ro
-      - ./www:/srv:ro
+      - ../code/serveur/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../sites:/etc/caddy/sites:ro
+      - ../www:/srv:ro
       - caddy-data:/data
       - caddy-config:/config
 
   console:
     container_name: millions-console
-    build: ./millions/console
+    logging: *journal
+    build: ../code/console
     image: millions-console:local
+    pull_policy: never
     restart: unless-stopped
     init: true
     read_only: true
@@ -76,7 +105,7 @@ services:
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY}
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
     volumes:
-      - ./sauvegardes:/sauvegardes
+      - ../sauvegardes:/sauvegardes
     depends_on:
       db:
         condition: service_healthy
@@ -84,6 +113,7 @@ services:
   # Regroupe les messages avant de les écrire, et reçoit les paiements annoncés par Stripe.
   guichet:
     container_name: millions-guichet
+    logging: *journal
     image: millions-console:local
     pull_policy: never
     command: ["node", "guichet.mjs"]
@@ -117,9 +147,16 @@ services:
 
   sauvegarde:
     container_name: millions-sauvegarde
-    image: supabase/postgres:17.6.1.136
+    logging: *journal
+    image: ${MILLIONS_IMAGE_BASE} # la même que la base, écrite par l'installateur
     restart: unless-stopped
     init: true
+    # L'image vérifie un PostgreSQL qui ne tourne pas ici : on regarde celui de la base.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     entrypoint: ["sh", "/sauvegarde.sh"]
     command: []
     environment:
@@ -134,10 +171,10 @@ services:
       TOUTES: ${MILLIONS_SAUVEGARDE_HEURES:-1}
       TZ: ${MILLIONS_FUSEAU:-Europe/Paris}
     volumes:
-      - ./millions/serveur/sauvegarde.sh:/sauvegarde.sh:ro
-      - ./millions/serveur/lecture.sql:/lecture.sql:ro
-      - ./millions/serveur/transfert.sh:/transfert.sh:ro
-      - ./sauvegardes:/sauvegardes
+      - ../code/serveur/sauvegarde.sh:/sauvegarde.sh:ro
+      - ../code/serveur/lecture.sql:/lecture.sql:ro
+      - ../code/serveur/transfert.sh:/transfert.sh:ro
+      - ../sauvegardes:/sauvegardes
     depends_on:
       db:
         condition: service_healthy

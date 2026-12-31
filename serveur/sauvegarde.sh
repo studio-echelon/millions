@@ -3,34 +3,52 @@
 # On garde les 24 dernières, puis la dernière de chaque jour pendant GARDER jours.
 cd /sauvegardes || exit 1
 umask 077
+case "$TOUTES" in '' | 0 | *[!0-9]*) TOUTES=1 ;; esac
+case "$GARDER" in '' | 0 | *[!0-9]*) GARDER=7 ;; esac
 trier() { # noms du plus récent au plus ancien ; affiche ceux à effacer
 	awk -v recentes="$1" -v jours="$GARDER" '{ j = substr($0, 6, 8); neuf = !(j in vu); if (neuf) { vu[j] = 1; n++ } if (NR > recentes && !(neuf && n <= jours)) print }'
+}
+lister() { ls -1 | grep '^base-[0-9-]*\.dump$' | sort -r; }
+menage() {
+	recentes=24
+	# Disque presque plein : on se contente des 3 dernières et d'une par jour.
+	[ "$(df -P . | awk 'NR==2{print int($5)}')" -lt 80 ] || recentes=3
+	lister | trier "$recentes" | while read -r vieux; do rm -f "/sauvegardes/${vieux:?}"; done
+}
+copier() { # écrit la base dans $essai, seulement s'il y a la place
+	taille=$(stat -c %s "$(lister | head -n 1)" 2>/dev/null || echo 0)
+	libre=$(df -Pk . | awk 'NR==2{print $4}')
+	if [ "$libre" -lt $((taille / 1024 + 102400)) ]; then
+		echo "Plus assez de place sur le disque : $((libre / 1024)) Mo libres" >.journal
+		return 1
+	fi
+	pg_dump -Fc -Z 6 -f "$essai" 2>.journal && pg_restore -l "$essai" >/dev/null 2>>.journal
 }
 sauver() {
 	debut=$(date +%s)
 	nom="base-$(date +%Y%m%d-%H%M%S).dump"
-	if pg_dump -Fc -Z 6 -f .encours 2>.journal && pg_restore -l .encours >/dev/null 2>>.journal; then
-		chown 1000:1000 .encours
-		mv .encours "$nom"
+	essai=.encours.$$ # un nom par programme : deux sauvegardes en même temps ne se marchent pas dessus
+	menage
+	if copier; then
+		chown 1000:1000 "$essai"
+		mv "$essai" "$nom"
 		rm -f /sauvegardes/.erreur
-		recentes=24
-		# Disque presque plein : on se contente des 3 dernières et d'une par jour.
-		[ "$(df -P . | awk 'NR==2{print int($5)}')" -lt 80 ] || recentes=3
-		ls -1 | grep '^base-[0-9-]*\.dump$' | sort -r | trier "$recentes" | while read -r vieux; do
-			rm -f "/sauvegardes/${vieux:?}"
-		done
+		menage
 		echo "Sauvegarde faite : $nom"
+		# Une grosse base se sauvegarde moins souvent : jamais plus d'un douzième du temps.
+		fin=$(date +%s)
+		pause=$((TOUTES * 3600))
+		[ $(((fin - debut) * 12)) -le "$pause" ] || pause=$(((fin - debut) * 12))
 	else
+		rm -f "$essai" # une copie à moitié faite ne garde pas le disque plein
 		tail -n 3 .journal >.erreur
 		chown 1000:1000 .erreur
 		echo "Sauvegarde ratée" >&2
 		cat .erreur >&2
+		pause=600 # on réessaie vite
 	fi
-	# Une grosse base se sauvegarde moins souvent : jamais plus d'un douzième du temps.
-	fin=$(date +%s)
-	pause=$((TOUTES * 3600))
-	[ $(((fin - debut) * 12)) -le "$pause" ] || pause=$(((fin - debut) * 12))
 	echo $((debut + pause)) >.prochaine
+	chown 1000:1000 .prochaine
 	rm -f /sauvegardes/.demande
 }
 if [ "${1:-}" = une ]; then
@@ -38,12 +56,15 @@ if [ "${1:-}" = une ]; then
 	[ ! -f .erreur ]
 	exit
 fi
+rm -f .encours*
+# Après un redémarrage du serveur, la base peut arriver après nous.
+until pg_isready -q; do sleep 2; done
 psql -q -v ON_ERROR_STOP=1 -v jeton="${JETON:-}" -f /lecture.sql >/dev/null || echo "Accès MCP non préparé" >&2
-# Un transfert coupé par un redémarrage ne reste pas affiché « en cours ».
-if [ -f .transfert-etat ] && ! grep -qE '^(ok|erreur)' .transfert-etat; then
-	printf 'erreur\0370\0370\037Interrompu par un redémarrage. Relancez-le, il reprend sans rien doubler.\n' >.transfert-etat
-fi
 while :; do
+	# Aucun transfert ne tourne à cet endroit : un état « en cours » vient d'un arrêt brutal.
+	if [ ! -f .transfert ] && [ -f .transfert-etat ] && ! grep -qE '^(ok|erreur)' .transfert-etat; then
+		printf 'erreur\0370\0370\037Interrompu en route. Relancez-le, il reprend sans rien doubler.\n' >.transfert-etat
+	fi
 	if [ -f .transfert ]; then
 		sh /transfert.sh
 	elif [ -f .demande ]; then

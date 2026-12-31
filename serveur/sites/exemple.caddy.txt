@@ -1,5 +1,5 @@
-# Copiez ce fichier dans sites/monsite.caddy, changez le nom de domaine,
-# mettez vos pages dans www/monsite/ puis lancez : sh run.sh restart caddy
+# Copiez ce fichier en monsite.caddy, changez le nom de domaine,
+# mettez vos pages dans /opt/millions/www/monsite/ puis lancez : millions sites
 www.monsite.fr {
 	root * /srv/monsite
 	encode zstd gzip

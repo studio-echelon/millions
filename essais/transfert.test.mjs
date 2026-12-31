@@ -25,7 +25,7 @@ async function joue() {
 }
 before(async () => {
   if (skip) return; fs.writeFileSync(path.join(tmp, 'mdp'), MDP); exe('initdb', ['-D', D, '-U', 'postgres', `--pwfile=${path.join(tmp, 'mdp')}`, '-A', 'scram-sha-256', '--encoding=UTF8', '--locale=C', '--no-sync']);
-  exe('pg_ctl', ['-D', D, '-o', `-p ${PORT} -c fsync=off`, '-l', path.join(tmp, 'log'), '-w', 'start']); b = await banc({ port: PORT - 51 });
+  exe('pg_ctl', ['-D', D, '-o', `-p ${PORT} -c fsync=off -c unix_socket_directories=`, '-l', path.join(tmp, 'log'), '-w', 'start']); b = await banc({ port: PORT - 51 });
   src(`create role anon; create role authenticated; create role service_role; create schema auth; create schema storage;
     create table auth.users(id uuid primary key, email text unique, encrypted_password text, colonne_inconnue int default 1, confirme boolean generated always as (encrypted_password is not null) stored); create table auth.identities(id uuid primary key, user_id uuid references auth.users(id), provider text); create table auth.mfa_factors(id uuid primary key);
     create table storage.buckets(id text primary key, name text, public boolean); create table storage.objects(bucket_id text, name text, metadata jsonb, owner_id text, updated_at timestamptz default now()); alter table storage.objects enable row level security; create policy "à moi" on storage.objects for select to authenticated using (owner_id = 'moi');

@@ -1,0 +1,138 @@
+#!/bin/sh
+# La seule commande à connaître sur ce serveur. « millions aide » montre tout.
+set -eu
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+. "${MILLIONS_RACINE:-/opt/millions}/code/outils/commun.sh"
+
+aide() {
+	cat <<'A'
+millions                       l'état du serveur, et ce qui cloche
+millions journaux [service]    les 200 dernières lignes (-f pour suivre)
+millions redemarrer [service]  redémarre un service, ou tous
+millions arreter | demarrer    éteint ou rallume tout, sans rien perdre
+
+millions sauvegarder           une sauvegarde tout de suite
+millions sauvegardes           la liste
+millions restaurer FICHIER     remet la base comme dans cette sauvegarde (ou « derniere »)
+millions copie U@SERVEUR PORT  branche une copie ailleurs, toutes les heures
+millions copie                 la lance maintenant
+
+millions reglages              ouvre les réglages, puis les applique
+millions regler NOM VALEUR     change un réglage et l'applique
+millions appliquer             applique les réglages changés à la main
+millions sites                 vérifie et met en ligne le dossier sites/
+millions mot-de-passe          les accès à la console et à Studio
+
+millions mettre-a-jour DOSSIER   Millions, depuis un dossier du projet
+millions mettre-a-jour supabase  les logiciels de Supabase, avec leur script officiel
+A
+}
+age() {
+	m=$((($(date +%s) - $1) / 60))
+	if [ $m -lt 120 ]; then echo "$m min"; elif [ $m -lt 2880 ]; then echo "$((m / 60)) h"; else echo "$((m / 1440)) jours"; fi
+}
+souci() { SOUCIS="$SOUCIS
+  - $1"; }
+etat() {
+	SOUCIS='' n=0 bons=0
+	vus=$(docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}')
+	for s in $(docker compose config --services | sort); do
+		n=$((n + 1))
+		e=$(echo "$vus" | sed -n "s/^$s //p" | head -n 1)
+		case "$e" in
+			running | 'running ' | 'running healthy') bons=$((bons + 1)) ;;
+			'running starting') souci "$s démarre encore" ;;
+			*) souci "$s est en panne (${e:-absent}). Lire : millions journaux $s" ;;
+		esac
+	done
+	echo "Services : $bons sur $n en marche"
+	C=$(valeur MILLIONS_CONSOLE)
+	A=$(valeur MILLIONS_API)
+	c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$C/sante") || true
+	if [ "$c" = 200 ]; then echo "Console : $C"; else souci "la console ne répond pas à $C (réponse $c)"; fi
+	c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -H "apikey: $(valeur SUPABASE_PUBLISHABLE_KEY)" "$A/auth/v1/health") || true
+	if [ "$c" = 200 ]; then echo "API : $A"; else souci "l'API ne répond pas à $A (réponse $c)"; fi
+	d=$(df -P "$R" | awk 'NR == 2 { print int($5) }')
+	echo "Disque : $d % pris, $(df -Ph "$R" | awk 'NR == 2 { print $4 }') libres"
+	[ "$d" -lt 85 ] || souci "le disque est presque plein"
+	echo "Mémoire : $(free -m | awk 'NR == 2 { printf "%d Mo sur %d", $3, $2 }')"
+	d=$(ls -1t "$R"/sauvegardes/base-*.dump 2>/dev/null | head -n 1)
+	if [ -n "$d" ]; then
+		t=$(stat -c %Y "$d")
+		echo "Dernière sauvegarde : il y a $(age "$t"), $(ls -1 "$R"/sauvegardes/base-*.dump | wc -l) gardées"
+		h=$(valeur MILLIONS_SAUVEGARDE_HEURES)
+		[ $(($(date +%s) - t)) -lt $(((${h:-1} * 2 + 1) * 3600)) ] || souci "les sauvegardes ont pris du retard. Lire : millions journaux sauvegarde"
+	else souci "aucune sauvegarde. Lancer : millions sauvegarder"; fi
+	[ ! -f "$R/sauvegardes/.erreur" ] || souci "la dernière sauvegarde a raté : $(head -c 200 "$R/sauvegardes/.erreur" | tr '\n' ' ')"
+	if [ -f "$R/sauvegardes/.copie-externe" ]; then
+		t=$(stat -c %Y "$R/sauvegardes/.copie-externe")
+		echo "Copie ailleurs : il y a $(age "$t")"
+		[ $(($(date +%s) - t)) -lt 180000 ] || souci "la copie ailleurs est en retard. Lire : $R/journaux/copie.log"
+	else echo "Copie ailleurs : pas encore branchée (millions copie)"; fi
+	echo "Version : Millions $(cat "$R/code/VERSION"), Supabase $(sed -n 's/^ref=self-hosted\///p' .supabase-version)"
+	if [ -n "$SOUCIS" ]; then
+		echo "À régler :$SOUCIS"
+		return 1
+	fi
+	echo "Tout va bien."
+}
+appliquer() { docker compose up -d --wait --wait-timeout 600 --remove-orphans; }
+sites() { # vérifie d'abord : une faute dans un fichier ne coupe rien
+	if ! docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >"$R/journaux/sites.log" 2>&1; then
+		tail -n 3 "$R/journaux/sites.log" >&2
+		stop "un fichier de sites/ a une faute, rien n'a changé en ligne"
+	fi
+	echo "Vos sites sont à jour."
+}
+
+ordre=${1:-etat}
+[ $# = 0 ] || shift
+case "$ordre" in
+	etat) etat ;;
+	journaux) docker compose logs --tail 200 "$@" ;;
+	redemarrer) docker compose restart "$@" && docker compose up -d --wait --wait-timeout 300 ;;
+	arreter) docker compose stop ;;
+	demarrer | appliquer) appliquer ;;
+	sauvegarder) docker compose exec -T sauvegarde sh /sauvegarde.sh une </dev/null ;;
+	sauvegardes) (cd "$R/sauvegardes" && ls -1t | grep '^base-.*\.dump$' | while read -r f; do echo "$f  $(du -h "$f" | cut -f1)"; done) ;;
+	restaurer) exec sh "$R/code/outils/restaurer.sh" "$@" ;;
+	copie) exec sh "$R/code/outils/copie-externe.sh" "$@" ;;
+	reglages)
+		[ -t 0 ] || stop "à lancer dans un terminal. Sinon : millions regler NOM VALEUR"
+		"${EDITOR:-nano}" .env
+		appliquer
+		;;
+	regler)
+		[ $# = 2 ] && echo "$1" | grep -Eq '^[A-Z][A-Z0-9_]+$' || stop "millions regler NOM VALEUR"
+		regler "$1" "$2"
+		appliquer
+		;;
+	sites) sites ;;
+	mot-de-passe)
+		# Seulement pour un humain devant son écran : jamais dans la sortie d'un programme.
+		[ -t 1 ] || stop "à lancer vous-même dans un terminal : ssh -t VOTRE-SERVEUR millions mot-de-passe"
+		echo "Console $(valeur MILLIONS_CONSOLE) : $(valeur MILLIONS_MOT_DE_PASSE)"
+		[ -z "$(valeur MILLIONS_STUDIO)" ] || echo "Studio $(valeur MILLIONS_STUDIO) : $(valeur DASHBOARD_USERNAME) / $(valeur DASHBOARD_PASSWORD)"
+		;;
+	jeton) valeur MILLIONS_MCP_JETON ;; # pour brancher Claude, dans une commande et jamais seul
+	mettre-a-jour)
+		case "${1:-}" in
+			'') stop "millions mettre-a-jour DOSSIER (le projet Millions), ou millions mettre-a-jour supabase" ;;
+			supabase)
+				shift
+				docker compose exec -T sauvegarde sh /sauvegarde.sh une </dev/null
+				sh update.sh "$@"
+				chmod 600 backups/* 2>/dev/null || true
+				regler MILLIONS_IMAGE_BASE "$(sed -n 's/^ *image: *\(supabase\/postgres:[^ ]*\).*/\1/p' docker-compose.yml | head -n 1)"
+				docker compose pull --ignore-buildable
+				docker compose up -d --wait --wait-timeout 900 --force-recreate --remove-orphans
+				;;
+			*) [ -f "$1/installer.sh" ] && exec sh "$1/installer.sh" || stop "$1 n'est pas le dossier du projet Millions" ;;
+		esac
+		;;
+	aide | -h | --help) aide ;;
+	*)
+		aide
+		stop "commande inconnue : $ordre"
+		;;
+esac

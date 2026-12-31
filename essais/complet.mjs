@@ -1,31 +1,37 @@
-// Vérifie une vraie installation de bout en bout. Depuis /opt/millions : node <projet>/essais/complet.mjs
-import fs from 'node:fs'; import assert from 'node:assert/strict'; import { execFileSync } from 'node:child_process';
-const env = Object.fromEntries(fs.readFileSync('.env', 'utf8').split('\n').filter((l) => /^[A-Z]/.test(l)).map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1).replace(/^["']|["']$/g, '')]; }));
-const A = env.MILLIONS_API; const C = env.MILLIONS_CONSOLE; const pub = env.SUPABASE_PUBLISHABLE_KEY; let biscuit = ''; const dort = (s) => new Promise((r) => setTimeout(r, s * 1000));
-const con = async (m, p, d) => { const r = await fetch(`${C}/api/${p}`, { method: m, headers: { 'x-millions': '1', cookie: biscuit }, body: d && (typeof d === 'string' ? d : JSON.stringify(d)) }); if (p === 'entree' && r.ok) biscuit = r.headers.get('set-cookie').split(';')[0]; const j = await r.json(); if (!r.ok) throw new Error(`${m} ${p} : ${r.status} ${j.erreur}`); return j; };
-const api = async (p, o = {}, jeton) => { const r = await fetch(A + p, { ...o, headers: { apikey: pub, ...(jeton ? { authorization: `Bearer ${jeton}` } : {}), 'content-type': 'application/json', ...o.headers } }); const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = t; } return { s: r.status, d }; };
-const pas = async (nom, f) => { await f(); console.log(`ok  ${nom}`); };
-const ID = { method: 'POST', body: JSON.stringify({ email: 'essai@exemple.fr', password: 'essai-complet-1' }) };
+// Vérifie une vraie installation de bout en bout : sudo node essais/complet.mjs
+import fs from 'node:fs'; import assert from 'node:assert/strict';
+import { ID, R, api, con, connexion, dit as sortie, dort, entre, env, jusqua, lance, mcp, pas, rate, sql } from './vraie.mjs';
+const A = env.MILLIONS_API;
 
-await pas('console ouverte', () => con('POST', 'entree', { motDePasse: env.MILLIONS_MOT_DE_PASSE }));
+await pas('console ouverte', entre);
+await pas('la commande millions dit que tout va bien', async () => { const t = sortie('millions', 'etat'); console.log(t.replace(/^/gm, '    ')); assert.match(t, /Tout va bien/); });
+await pas('aucun mot de passe dans une sortie de programme', async () => assert.match(rate('millions', 'mot-de-passe'), /dans un terminal/));
 await pas('six services debout', async () => { for (let i = 0; ; i++) { const e = await con('GET', 'etat'); const bas = e.services.filter((s) => !s.ok).map((s) => s.nom); if (!bas.length) return; assert.ok(i < 12, `en panne : ${bas}`); await dort(5); } });
 await pas('table créée et ouverte', async () => { await con('POST', 'requete', { ecriture: true, sql: 'create table public.essai(id bigint generated always as identity primary key, moi uuid default auth.uid(), mot text); create policy a_moi on public.essai to authenticated using (moi = auth.uid()) with check (moi = auth.uid())' }); await con('POST', 'acces/public/essai', { ouvrir: true }); await con('POST', 'requete', { ecriture: true, sql: "notify pgrst, 'reload schema'" }); await dort(3); });
 let jeton;
 await pas('compte créé, connexion', async () => { await con('POST', 'comptes', { courriel: 'essai@exemple.fr', motDePasse: 'essai-complet-1' }); const r = await api('/auth/v1/token?grant_type=password', ID); assert.equal(r.s, 200, JSON.stringify(r.d)); jeton = r.d.access_token; });
-await pas('écriture et protection par ligne', async () => { let r = await api('/rest/v1/essai', { method: 'POST', body: '{"mot":"bonjour"}' }, jeton); assert.equal(r.s, 201, JSON.stringify(r.d)); r = await api('/rest/v1/essai', {}, jeton); assert.equal(r.d.length, 1); r = await api('/rest/v1/essai'); assert.equal(r.d.length, 0); });
+await pas('écriture et protection par ligne', async () => { let r = await jusqua('écriture', async () => { const x = await api('/rest/v1/essai', { method: 'POST', body: '{"mot":"bonjour"}' }, jeton); assert.equal(x.s, 201, JSON.stringify(x.d)); return x; }); r = await api('/rest/v1/essai', {}, jeton); assert.equal(r.d.length, 1); r = await api('/rest/v1/essai'); assert.equal(r.d.length, 0); });
 await pas('fichier envoyé puis lu', async () => { await con('POST', 'fichiers', { nom: 'essai', public: true }); await con('POST', 'fichiers/essai?chemin=a/b.txt', 'contenu'); assert.equal((await api('/storage/v1/object/public/essai/a/b.txt')).d, 'contenu'); });
 await pas('Studio répond, avec mot de passe seulement', async () => { const S = env.MILLIONS_STUDIO; assert.equal((await fetch(`${S}/`)).status, 401); const r = await fetch(`${S}/api/platform/profile`, { headers: { authorization: `Basic ${Buffer.from(`${env.DASHBOARD_USERNAME}:${env.DASHBOARD_PASSWORD}`).toString('base64')}` } }); assert.equal(r.status, 200); });
 await pas('Studio et base absents de l’adresse publique', async () => { assert.equal((await fetch(`${A}/`)).status, 404); assert.equal((await fetch(`${A}/pg/tables`)).status, 404); });
-await pas('accès MCP : lit, n’écrit pas', async () => { const m = async (sql) => { const r = await fetch(`${C}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${env.MILLIONS_MCP_JETON}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'lire_sql', arguments: { sql } } }) }); return (await r.json()).result; }; const l = await m('select email from auth.users'); assert.ok(!l.isError && l.content[0].text.includes('essai@exemple.fr'), l.content[0].text); assert.ok((await m('delete from public.essai')).isError); assert.ok((await m("copy (select 1) to program 'true'")).isError); });
+await pas('accès MCP : lit, n’écrit pas', async () => { const l = await mcp('select email from auth.users'); assert.ok(!l.isError && l.content[0].text.includes('essai@exemple.fr'), l.content[0].text); assert.ok((await mcp('delete from public.essai')).isError); assert.ok((await mcp("copy (select 1) to program 'true'")).isError); });
 let dump;
 await pas('sauvegarde', async () => { const avant = (await con('GET', 'sauvegardes')).liste.map((x) => x.nom); await con('POST', 'sauvegardes'); for (let i = 0; i < 30; i++) { await dort(2); const s = await con('GET', 'sauvegardes'); assert.equal(s.erreur, null); dump = s.liste.find((x) => !avant.includes(x.nom)); if (dump && !s.enCours) return; } assert.fail('pas de sauvegarde après une minute'); });
-await pas('restauration', async () => {
-  await con('POST', 'requete', { ecriture: true, sql: 'drop table public.essai' }); execFileSync('sh', ['millions/outils/restaurer.sh', `sauvegardes/${dump.nom}`, '--oui'], { stdio: 'inherit' });
-  for (let i = 0; ; i++) { try { const r = await con('POST', 'requete', { sql: 'select mot from public.essai' }); assert.equal(r.lignes[0][0], 'bonjour'); break; } catch (e) { if (i > 10) throw e; await dort(4); } }
-  for (let i = 0; ; i++) { const r = await api('/auth/v1/token?grant_type=password', ID).catch(() => ({ s: 0 })); if (r.s === 200) break; assert.ok(i < 12, 'connexion impossible après restauration'); await dort(4); }
+await pas('une sauvegarde abîmée est refusée, rien ne bouge', async () => {
+  const entier = fs.readFileSync(`${R}/sauvegardes/${dump.nom}`); fs.writeFileSync('/tmp/abimee.dump', entier.subarray(0, Math.floor(entier.length * 0.7)));
+  assert.match(rate('millions', 'restaurer', '/tmp/abimee.dump', '--oui'), /abîmée|abîmé/); assert.equal(Number((await sql('select count(*) from public.essai'))[0][0]), 1);
+});
+await pas('restauration : rien de plus récent ne reste', async () => {
+  // Le piège : une table créée après la sauvegarde et accrochée à une plus ancienne, et des lignes changées depuis.
+  await sql("update public.essai set mot = 'abîmé'; insert into public.essai(mot) values ('trop tard'); create table public.apres(id bigint references public.essai(id)); create view public.vue_apres as select * from public.essai; insert into public.apres select id from public.essai");
+  lance('millions', 'restaurer', dump.nom, '--oui'); await entre();
+  assert.deepEqual(await sql('select mot from public.essai'), [['bonjour']]); assert.equal((await sql("select to_regclass('public.apres')"))[0][0], null);
+  jeton = await connexion(); const r = await api('/rest/v1/essai', {}, jeton); assert.equal(r.d.length, 1, JSON.stringify(r.d));
+  assert.equal((await api('/storage/v1/object/public/essai/a/b.txt')).d, 'contenu'); assert.ok(!(await mcp('select 1')).isError);
+  const a = await api('/auth/v1/signup', { method: 'POST', body: JSON.stringify({ email: 'apres@exemple.fr', password: 'essai-complet-2' }) }); assert.ok(a.s < 500, JSON.stringify(a.d)); await sql("delete from auth.users where email = 'apres@exemple.fr'");
 });
 await pas('transfert depuis une autre base Supabase', async () => {
-  const d = (...a) => execFileSync('docker', a, { encoding: 'utf8' }); const reseau = d('inspect', '-f', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}', 'millions-console').trim();
+  const d = (...a) => sortie('docker', ...a); const reseau = d('inspect', '-f', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}', 'millions-console').trim();
   d('run', '-d', '--name', 'millions-source', '--network', reseau, '-e', 'POSTGRES_PASSWORD=essai', 'supabase/postgres:17.6.1.136');
   try {
     const sql = "create table public.venue(id int primary key, mot text); insert into public.venue select g, 'mot '||g from generate_series(1,500) g; insert into auth.users(id,email) values(gen_random_uuid(),'venu@exemple.fr');";
