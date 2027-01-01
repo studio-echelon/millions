@@ -43,19 +43,26 @@ const VIFS = [
 // Un pic de quelques secondes n'est pas un problème : ces quatre-là doivent durer avant d'alerter, et rester calmes autant avant d'être dits réglés.
 const CHARGE = new Set(['processeur', 'memoire', 'connexions', 'guichet-plein']);
 
-export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUrl, heures, periode = 30000, duree = 180000 }) {
+export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUrl, periode = 30000, duree = 180000 }) {
   const F = path.join(dossier, '.veille.json');
   let m = null; let vu = {}; const haut = {}; const calme = {}; let dernier = 0; let dernierFond = 0; let fond = []; let enCours = null; let fondCasse = false;
   const lire = async () => { if (m) return; try { m = JSON.parse(await fsp.readFile(F, 'utf8')); } catch { m = {}; } m.ouverts ||= {}; m.journal ||= []; m.mesures ||= []; };
   const garder = async () => { await fsp.writeFile(`${F}.neuf`, JSON.stringify(m), { mode: 0o600 }); await fsp.rename(`${F}.neuf`, F); };
 
+  /** Discord coupe à 2 000 caractères : un long message part en plusieurs, entre deux paragraphes. */
+  const morceaux = (texte, max = 1900) => texte.split('\n\n').reduce((l, p) => { const x = p.slice(0, max); if (l.length && l.at(-1).length + x.length + 2 <= max) l[l.length - 1] += `\n\n${x}`; else l.push(x); return l; }, []);
+  /** Une alerte qui ne part pas est gardée, et retentée au passage suivant. */
+  async function vider(neuve) {
+    const l = m.aEnvoyer; if (!alerteUrl || !l?.length) return;
+    if (!neuve && m.envoi?.ok === false && Date.now() - new Date(m.envoi.quand) < Math.min(120000, periode * 2)) return;
+    while (l.length && await envoyer(l[0])) l.shift();
+  }
   async function envoyer(texte) {
-    if (!alerteUrl) return;
     const discord = /^https:\/\/(\w+\.)?discord(app)?\.com\//.test(alerteUrl); const slack = alerteUrl.startsWith('https://hooks.slack.com/');
-    const corps = discord ? JSON.stringify({ content: texte.slice(0, 1900), allowed_mentions: { parse: [] } }) : slack ? JSON.stringify({ text: texte }) : texte;
+    const corps = discord ? JSON.stringify({ content: texte, allowed_mentions: { parse: [] } }) : slack ? JSON.stringify({ text: texte }) : texte;
     const r = await fetch(alerteUrl, { method: 'POST', body: corps, headers: { 'content-type': discord || slack ? 'application/json' : 'text/plain; charset=utf-8' }, signal: AbortSignal.timeout(10000), redirect: 'error' }).catch((e) => ({ ok: false, status: e.message }));
     m.envoi = r.ok ? { ok: true, quand: new Date().toISOString() } : { ok: false, quand: new Date().toISOString(), erreur: String(r.status) };
-    if (!r.ok) console.error('Alerte non envoyée :', r.status);
+    if (!r.ok) console.error('Alerte non envoyée, je réessaierai :', r.status); return r.ok;
   }
   const jouer = async (liste) => (await Promise.all(liste.map(async (c) => {
     const r = await bassin.query(c.sql).catch((e) => { if (!['42P01', '42703', '42501', '3F000'].includes(e.code)) throw e; return { rows: [] }; });
@@ -74,8 +81,9 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
   }
   function duServeur(e, ext) {
     const l = []; const p = (cle, gravite, titre, detail, remede) => l.push({ cle, gravite, titre, detail, remede });
-    for (const s of e.services) if (!s.ok) p(`panne:${s.cle}`, 'urgent', `${s.nom} ne répond plus`, 'Vos sites sont touchés.', 'Sur le serveur : sh run.sh logs, puis sh run.sh restart');
-    if (e.guichet?.panne) p('guichet', 'urgent', 'Le guichet ne répond plus', 'Les messages envoyés par lui et les paiements n\'arrivent plus. Stripe renverra les siens.', 'Sur le serveur : sh run.sh logs guichet, puis sh run.sh restart guichet');
+    for (const s of e.services) if (!s.ok) p(`panne:${s.cle}`, 'urgent', `${s.nom} ne répond plus`, 'Vos sites sont touchés.', 'Sur le serveur : millions, puis millions journaux et millions redemarrer');
+    if (e.guichet?.panne) p('guichet', 'urgent', 'Le guichet ne répond plus', 'Les messages envoyés par lui et les paiements n\'arrivent plus. Stripe renverra les siens.', 'Sur le serveur : millions journaux guichet, puis millions redemarrer guichet');
+    else if (e.guichet?.base === false && e.base) p('guichet', 'urgent', 'Le guichet n\'arrive plus à joindre la base', 'Les messages envoyés par lui et les paiements attendent. Stripe renverra les siens.', 'Sur le serveur : millions journaux guichet, puis millions redemarrer guichet');
     else if (e.guichet?.attente > 10000) p('guichet-plein', 'attention', `${nb(e.guichet.attente)} messages font la queue au guichet`, 'Ils arrivent plus vite que la base ne les écrit.', 'Regarder les requêtes en cours, ou prendre un serveur plus grand');
     const d = e.disque && e.disque.utilise / e.disque.total;
     if (d > 0.92) p('disque', 'urgent', `Le disque est plein à ${nb(d * 100)} %`, 'Une base sans place s\'arrête.', 'Agrandir le disque ou effacer de gros fichiers inutiles');
@@ -90,12 +98,13 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
       const age = Date.now() - new Date(w.dernierBon || w.depuis); const ecarts = (w.dernier?.tables || []).filter((t) => t.absentes || t.note);
       if (age > Math.max(3 * w.minutes * 60000, H)) p('doublon', 'attention', 'Le doublon avec Supabase est en retard', `${w.dernierBon ? `Dernier passage réussi il y a ${nb(age / H)} h` : 'Aucun passage réussi'}${w.dernier?.message ? ` : ${w.dernier.message}` : ''}.`, 'Ouvrir la page Transfert. Si le mot de passe Supabase a changé, arrêter puis relancer le doublon');
       else if (ecarts.length) p('doublon-ecart', 'attention', `Le doublon diffère de Supabase dans ${nb(ecarts.length)} table${ecarts.length > 1 ? 's' : ''}`, ecarts.slice(0, 5).map((t) => t.nom).join(', '), 'Ouvrir la page Transfert pour voir pourquoi, avant de basculer un site');
+      else if (w.dernier?.fichiersOk === false) p('doublon-fichiers', 'attention', 'Des fichiers de Supabase manquent ici', `${w.dernier.message}.`, 'Ouvrir la page Transfert et lancer un passage. S\'ils manquent encore, relancer le doublon avec une clé secrète neuve');
     }
     if (ext.erreur) p('sauvegarde', 'urgent', 'La dernière sauvegarde a échoué', ext.erreur, 'Vérifier la place sur le disque, puis relancer une sauvegarde');
     else if (!e.sauvegarde) p('sauvegarde', 'attention', 'Aucune sauvegarde', 'Rien à remettre en cas de problème.', 'Lancer une sauvegarde');
-    else if (Date.now() - new Date(e.sauvegarde.date) > (heures * 2 + 1) * H) p('sauvegarde', 'attention', 'Les sauvegardes ont pris du retard', `La dernière date de ${nb((Date.now() - new Date(e.sauvegarde.date)) / H)} heures.`, 'Regarder sh run.sh logs sauvegarde');
-    if (!ext.copie) p('copie', 'attention', 'Les sauvegardes ne quittent pas ce serveur', 'Si le serveur meurt, elles meurent avec lui.', 'Mettre en place outils/copie-externe.sh');
-    else if (Date.now() - ext.copie > 49 * H) p('copie', 'attention', 'La copie externe des sauvegardes est en retard', `La dernière date de ${nb((Date.now() - ext.copie) / J)} jours.`, 'Relancer outils/copie-externe.sh et lire son message');
+    else if (e.sauvegardeEnRetard) p('sauvegarde', 'attention', 'Les sauvegardes ont pris du retard', `La dernière date de ${nb((Date.now() - new Date(e.sauvegarde.date)) / H)} heures.`, 'Sur le serveur : millions journaux sauvegarde');
+    if (!ext.copie) p('copie', 'attention', 'Les sauvegardes ne quittent pas ce serveur', 'Si le serveur meurt, elles meurent avec lui.', 'Sur le serveur : millions copie utilisateur@autre-serveur');
+    else if (Date.now() - ext.copie > 49 * H) p('copie', 'attention', 'La copie externe des sauvegardes est en retard', `La dernière date de ${nb((Date.now() - ext.copie) / J)} jours.`, 'Sur le serveur : millions copie, et lire son message');
     return l;
   }
   async function passage(tout) {
@@ -124,7 +133,9 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
     for (const x of finis) m.journal.unshift({ quand, quoi: 'réglé', gravite: x.gravite, titre: x.titre });
     m.journal = m.journal.slice(0, 300);
     const crie = (l) => l.filter((x) => x.gravite !== 'conseil'); const [a, b] = [crie(neufs), crie(finis)];
-    if (a.length || b.length) await envoyer([...a.map((x) => `${x.gravite === 'urgent' ? 'URGENT' : 'À voir'} : ${x.titre}. ${x.detail}\n→ ${x.remede}`), ...b.map((x) => `Réglé : ${x.titre}`)].join('\n\n') + `\n\n${nom}`);
+    const neuve = alerteUrl && a.length + b.length > 0; m.aEnvoyer ||= [];
+    if (neuve) m.aEnvoyer = [...m.aEnvoyer, ...morceaux([...a.map((x) => `${x.gravite === 'urgent' ? 'URGENT' : 'À voir'} : ${x.titre}. ${x.detail}\n→ ${x.remede}`), ...b.map((x) => `Réglé : ${x.titre}`)].join('\n\n') + `\n\n${nom}`)].slice(-30);
+    await vider(neuve);
     if (battementUrl) await fetch(battementUrl, { signal: AbortSignal.timeout(8000) }).catch(() => {});
     dernier = Date.now(); await garder().catch((x) => console.error('Veille non enregistrée :', x.message)); return e;
   }

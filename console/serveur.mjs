@@ -18,6 +18,7 @@ import { creerVeille } from './veille.mjs';
 const E = process.env;
 const ICI = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ICI, 'public');
+const nombre = (v, defaut) => { const x = Number(String(v ?? '').replace(',', '.')); return x > 0 ? x : defaut; }; // « 17,64 » se comprend aussi
 const conf = {
   port: Number(E.PORT || 4000),
   motDePasse: E.MILLIONS_MOT_DE_PASSE || '',
@@ -32,12 +33,12 @@ const conf = {
   auth: E.MILLIONS_AUTH_URL || 'http://auth:9999',
   stockage: E.MILLIONS_STOCKAGE_URL || 'http://storage:5000',
   sauvegardes: E.MILLIONS_SAUVEGARDES || '/sauvegardes',
-  cout: Number(E.MILLIONS_COUT_MENSUEL || 0),
-  budget: Number(E.MILLIONS_BUDGET_MENSUEL || 30),
+  cout: nombre(E.MILLIONS_COUT_MENSUEL, 0),
+  budget: nombre(E.MILLIONS_BUDGET_MENSUEL, 30),
   mcp: E.MILLIONS_MCP_JETON || '',
   mcpEcrit: E.MILLIONS_MCP_ECRITURE === '1',
   heures: Math.max(1, Number(E.MILLIONS_SAUVEGARDE_HEURES) || 1),
-  tailleMax: Number(E.MILLIONS_FICHIER_MAX || 209715200),
+  tailleMax: nombre(E.MILLIONS_FICHIER_MAX, 209715200),
 };
 if (conf.motDePasse.length < 12 || conf.secret.length < 32) {
   console.error('MILLIONS_MOT_DE_PASSE (12 caractères) et MILLIONS_SECRET (32 caractères) sont obligatoires.');
@@ -53,7 +54,7 @@ if (conf.mcp && conf.mcp.length < 32) {
   console.error('MILLIONS_MCP_JETON doit faire au moins 32 caractères. Accès MCP coupé.');
   conf.mcp = '';
 }
-const bassin = new pg.Pool({ ...connexion, max: 4, idleTimeoutMillis: 10000, connectionTimeoutMillis: 4000, statement_timeout: 15000 });
+const bassin = new pg.Pool({ ...connexion, max: 4, idleTimeoutMillis: 10000, connectionTimeoutMillis: 4000, statement_timeout: 15000, query_timeout: 20000, keepAlive: true }); // query_timeout : une base figée ne fige pas la veille avec elle
 bassin.on('error', () => {});
 bassin.on('connect', (c) => c.on('error', () => {})); // sans cela, une coupure en pleine transaction arrêterait tout le programme
 const id = pg.escapeIdentifier;
@@ -79,6 +80,12 @@ function sessionValide(req) {
 const biscuit = (v, age) => `millions=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${conf.https ? '; Secure' : ''}`;
 // Caddy est le seul à joindre la console : la dernière adresse de la liste est celle qu'il a vue.
 const adresseDe = (req) => (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
+/** Une même personne a tout un bloc d'adresses IPv6 : on compte par bloc. */
+function bloc(ip) {
+  if (!ip?.includes(':') || ip.includes('.')) return ip;
+  const [a, b] = ip.split('::').map((x) => x.split(':').filter(Boolean));
+  return (b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a).slice(0, 4).join(':');
+}
 const echecs = new Map();
 function freine(ip) {
   const e = echecs.get(ip);
@@ -151,7 +158,10 @@ async function listeSauvegardes() {
 }
 async function etatSauvegarde() {
   const lire = (n) => fsp.readFile(path.join(conf.sauvegardes, n), 'utf8').catch(() => null);
-  return { liste: await listeSauvegardes(), enCours: (await lire('.demande')) !== null, erreur: (await lire('.erreur'))?.slice(0, 400) || null };
+  const liste = await listeSauvegardes(); const der = liste[0]?.date.getTime(); const prevue = Number(await lire('.prochaine')) * 1000; const H = 3600e3;
+  // Une grosse base se sauvegarde moins souvent : on se fie à l'heure prévue, avec de la marge.
+  const limite = prevue > der ? prevue + Math.max(2 * H, (prevue - der) / 2) : der + (conf.heures * 2 + 1) * H;
+  return { liste, enCours: (await lire('.demande')) !== null, erreur: (await lire('.erreur'))?.slice(0, 400) || null, retard: !!der && Date.now() > limite };
 }
 async function etat() {
   const services = await Promise.all(SERVICES.map(async ([cle, nom, cible]) => {
@@ -174,9 +184,9 @@ async function etat() {
   if (base && base.connexions / base.connexions_max > 0.8) alertes.push('Trop de connexions à la base');
   if (s.erreur) alertes.push('La dernière sauvegarde a échoué');
   else if (!s.liste[0]) alertes.push('Aucune sauvegarde pour l’instant');
-  else if (Date.now() - s.liste[0].date > (conf.heures * 2 + 1) * 3600e3) alertes.push('Les sauvegardes ont pris du retard');
+  else if (s.retard) alertes.push('Les sauvegardes ont pris du retard');
   const guichet = E.MILLIONS_GUICHET_URL ? await fetch(`${E.MILLIONS_GUICHET_URL}/sante`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => ({ panne: true })) : null;
-  return { services, guichet, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, cout: conf.cout, budget: conf.budget };
+  return { services, guichet, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, sauvegardeEnRetard: s.retard, cout: conf.cout, budget: conf.budget };
 }
 
 /* ---------- tables ---------- */
@@ -209,7 +219,10 @@ async function lignes(schema, nom, q) {
   const vals = []; let ou = '';
   if (q.get('texte')) { vals.push(`%${q.get('texte').replace(/[\\%_]/g, '\\$&')}%`); ou = ` where ${id(colonne(t, q.get('colonne')).nom)}::text ilike $1`; }
   const cles = t.colonnes.filter((c) => c.cle).map((c) => id(c.nom));
-  const tri = q.get('tri') ? `${id(colonne(t, q.get('tri')).nom)} ${q.get('sens') === 'desc' ? 'desc' : 'asc'} nulls last` : cles.join(',');
+  // À égalité, un ordre fixe : sinon une ligne peut paraître deux fois, ou jamais, d'une page à l'autre.
+  const fixe = cles.length ? cles.join(',') : t.lignes < 200000 ? 'tableoid, ctid' : '';
+  const c1 = q.get('tri') && colonne(t, q.get('tri'));
+  const tri = [c1 && `${id(c1.nom)} ${q.get('sens') === 'desc' ? 'desc' : 'asc'}${c1.obligatoire ? '' : ' nulls last'}`, fixe].filter(Boolean).join(',');
   const champs = t.colonnes.map((c, i) => `left(${id(c.nom)}::text,${LONG + 1}) c${i}`).join(',');
   const r = await bassin.query({ text: `select ${champs || '1'} from ${t.sql}${ou}${tri ? ` order by ${tri}` : ''} limit ${par} offset ${page * par}`, values: vals, rowMode: 'array' });
   const estime = !ou && t.lignes > 100000;
@@ -255,6 +268,18 @@ async function acces(schema, nom, ouvrir) {
   } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); }
   return { ok: true };
 }
+/** Lance une requête sans garder tout son résultat en mémoire : les premières lignes, et le compte des autres. */
+const parFlot = (c, demande, max) => new Promise((ok, non) => {
+  const q = new pg.Query({ ...demande, rowMode: 'array' }); let de = null; let rows = []; let vues = 0; let poids = 0;
+  const garde = setTimeout(() => { c.connection.stream.destroy(); non(new Erreur(503, 'La base ne répond pas.')); }, 45000);
+  q.on('row', (l, r) => {
+    if (r !== de) { de = r; rows = []; vues = 0; poids = 0; }
+    vues++; if (rows.length < max && poids < 16e6) { rows.push(l); for (const v of l) poids += v?.length ?? 8; }
+  });
+  q.on('error', (e) => { clearTimeout(garde); non(e); });
+  q.on('end', (r) => { clearTimeout(garde); const f = Array.isArray(r) ? r.at(-1) : r; ok({ fields: f.fields, command: f.command, rowCount: f.rowCount, rows: f === de ? rows : [], vues: f === de ? vues : 0 }); });
+  c.query(q);
+});
 async function requete({ sql, ecriture }) {
   if (!sql?.trim()) refuse(400, 'La requête est vide.');
   const c = new pg.Client({ ...connexion, statement_timeout: 30000, connectionTimeoutMillis: 4000 });
@@ -263,26 +288,26 @@ async function requete({ sql, ecriture }) {
   const debut = performance.now();
   try {
     if (!ecriture) await c.query('set session characteristics as transaction read only');
-    let r = await c.query({ text: sql, rowMode: 'array' });
-    if (Array.isArray(r)) r = r.at(-1);
+    const r = await parFlot(c, { text: sql }, 500);
     const aff = (v) => (v === null ? null : v instanceof Date ? v.toISOString() : Buffer.isBuffer(v) ? `\\x${v.toString('hex')}` : typeof v === 'object' ? JSON.stringify(v) : String(v)).slice?.(0, 5000) ?? null;
-    return { colonnes: r.fields.map((f) => f.name), lignes: r.rows.slice(0, 500).map((l) => l.map((v) => (v === null ? null : aff(v)))), total: r.rows.length, touchees: r.rowCount, commande: r.command, ms: Math.round(performance.now() - debut) };
+    return { colonnes: r.fields.map((f) => f.name), lignes: r.rows.map((l) => l.map((v) => (v === null ? null : aff(v)))), total: r.vues, touchees: r.rowCount, commande: r.command, ms: Math.round(performance.now() - debut) };
   } finally { c.end().catch(() => {}); }
 }
 
 /* ---------- accès MCP ---------- */
 async function requeteUnique({ sql, ecriture, valeurs }) {
+  if (!ecriture && !conf.mcp) refuse(409, 'L’accès en lecture est coupé : MILLIONS_MCP_JETON est vide.');
   // La lecture passe par un utilisateur à part, créé par serveur/lecture.sql : « begin read only » seul laisse passer COPY TO PROGRAM.
   const qui = ecriture ? {} : { user: 'millions_lecture', password: conf.mcp };
   const c = new pg.Client({ ...connexion, ...qui, application_name: 'millions-mcp', statement_timeout: 20000, connectionTimeoutMillis: 4000 });
   c.on('error', () => {});
-  await c.connect().catch((e) => { throw e.code === '28P01' || e.code === '28000' ? new Error('L’utilisateur millions_lecture n’est pas prêt. Sur le serveur : sh run.sh restart sauvegarde') : e; });
+  await c.connect().catch((e) => { throw e.code === '28P01' || e.code === '28000' ? new Erreur(503, 'L’utilisateur millions_lecture n’est pas prêt. Sur le serveur : millions redemarrer sauvegarde') : e; });
   try {
     await c.query(ecriture ? 'begin' : 'begin read only');
     // Le mode étendu refuse plusieurs requêtes d'un coup : impossible de sortir de la lecture seule.
-    const r = await c.query({ text: sql, values: valeurs, rowMode: 'array', queryMode: 'extended', types: { getTypeParser: () => (v) => v } });
+    const r = await parFlot(c, { text: sql, values: valeurs, queryMode: 'extended', types: { getTypeParser: () => (v) => v } }, 200);
     await c.query(ecriture ? 'commit' : 'rollback');
-    const lignes = r.rows.slice(0, 200).map((l) => Object.fromEntries(l.map((v, i) => [r.fields[i].name, typeof v === 'string' ? v.slice(0, 2000) : v])));
+    const lignes = r.rows.map((l) => Object.fromEntries(l.map((v, i) => [r.fields[i].name, typeof v === 'string' ? v.slice(0, 2000) : v])));
     return { commande: r.command, total: r.rowCount, lignes };
   } finally { c.end().catch(() => {}); }
 }
@@ -307,7 +332,7 @@ const doublon = creerDoublon({ dossier: conf.sauvegardes, secret: conf.secret, t
 doublon.demarrer();
 const commandes = creerCommandes({ dossier: conf.sauvegardes, lire: (sql, valeurs) => requeteUnique({ sql, valeurs, ecriture: false }), refuse });
 const activite = creerActivite({ bassin, memoire, cpu: () => cpuPart, periode: Number(E.MILLIONS_ACTIVITE_MS) || 60000 });
-const veille = creerVeille({ dossier: conf.sauvegardes, etat: async () => ({ ...await etat(), doublon: await doublon.resume() }), bassin, nom: conf.adresse || conf.nom, alerteUrl: E.MILLIONS_ALERTE_URL, battementUrl: E.MILLIONS_BATTEMENT_URL, heures: conf.heures, periode: Number(E.MILLIONS_VEILLE_MS) || undefined });
+const veille = creerVeille({ dossier: conf.sauvegardes, etat: async () => ({ ...await etat(), doublon: await doublon.resume() }), bassin, nom: conf.adresse || conf.nom, alerteUrl: E.MILLIONS_ALERTE_URL, battementUrl: E.MILLIONS_BATTEMENT_URL, periode: Number(E.MILLIONS_VEILLE_MS) || undefined });
 veille.demarrer();
 
 /* ---------- plan de la base et modèles ---------- */
@@ -339,7 +364,7 @@ const demanderSauvegarde = async () => { await fsp.writeFile(path.join(conf.sauv
 async function mcp(req, res) {
   if (!conf.mcp) refuse(404, 'L’accès MCP est coupé.');
   const o = req.headers.origin; if (o && (!URL.canParse(o) || new URL(o).host !== req.headers.host)) refuse(403, 'Demande refusée.');
-  const ip = `mcp ${adresseDe(req)}`; freine(ip);
+  const ip = `mcp ${bloc(adresseDe(req))}`; freine(ip);
   if (!egal(req.headers.authorization || '', `Bearer ${conf.mcp}`)) { note(ip); refuse(401, 'Jeton MCP incorrect.'); }
   echecs.delete(ip);
   if (req.method !== 'POST') { res.setHeader('allow', 'POST'); refuse(405, 'Utilisez POST.'); }
@@ -375,8 +400,8 @@ async function api(req, res, url) {
     const o = req.headers.origin; if (o && new URL(o).host !== req.headers.host) refuse(403, 'Demande refusée.');
   }
   if (r === 'POST entree') {
-    const ip = adresseDe(req); freine(ip);
-    if (!egal((await corps(req, 2000)).motDePasse ?? '', conf.motDePasse)) { note(ip); refuse(401, 'Mot de passe incorrect.'); }
+    const donne = (await corps(req, 2000)).motDePasse ?? ''; const ip = bloc(adresseDe(req)); freine(ip); // rien d'attendu entre le frein et la réponse : mille essais d'un coup ne passent pas
+    if (!egal(donne, conf.motDePasse)) { note(ip); refuse(401, 'Mot de passe incorrect.'); }
     echecs.delete(ip); res.setHeader('set-cookie', biscuit(nouvelleSession(), DUREE)); return { ok: true };
   }
   if (!sessionValide(req)) refuse(401, 'Session terminée.');
@@ -403,8 +428,8 @@ async function api(req, res, url) {
     case 'GET fichiers': {
       if (!p[1]) return (await interne(conf.stockage, '/bucket')).d.map((b) => ({ nom: b.name, id: b.id, public: b.public }));
       const prefixe = (q.get('dans') || '').replace(/^\/+|\/+$/g, '');
-      const { d } = await interne(conf.stockage, `/object/list/${seau(p[1])}`, { method: 'POST', body: J({ prefix: prefixe ? `${prefixe}/` : '', limit: 500, offset: 0, sortBy: { column: 'name', order: 'asc' } }) });
-      return d.filter((f) => f.name !== '.emptyFolderPlaceholder').map((f) => ({ nom: f.name, dossier: !f.id, taille: f.metadata?.size ?? null, type: f.metadata?.mimetype ?? null, date: f.updated_at }));
+      const { d } = await interne(conf.stockage, `/object/list/${seau(p[1])}`, { method: 'POST', body: J({ prefix: prefixe ? `${prefixe}/` : '', limit: 500, offset: Math.max(0, Number(q.get('page')) || 0) * 500, sortBy: { column: 'name', order: 'asc' } }) });
+      return { suite: d.length === 500, liste: d.filter((f) => f.name !== '.emptyFolderPlaceholder').map((f) => ({ nom: f.name, dossier: !f.id, taille: f.metadata?.size ?? null, type: f.metadata?.mimetype ?? null, date: f.updated_at })) };
     }
     case 'POST fichiers': {
       if (!p[1]) { const d = await corps(req); await interne(conf.stockage, '/bucket', { method: 'POST', body: J({ id: d.nom, name: d.nom, public: !!d.public }) }); return { ok: true }; }
@@ -421,7 +446,10 @@ async function api(req, res, url) {
     }
     case 'POST sauvegardes': return demanderSauvegarde();
     case 'GET transfert': return transfert.etat();
-    case 'POST transfert': return transfert.lancer(await corps(req, 20000));
+    case 'POST transfert': {
+      const d = await corps(req, 20000); if ((await doublon.resume()).actif) refuse(409, 'Un doublon tourne déjà. Arrêtez-le d’abord.');
+      const fait = await transfert.lancer(d); await doublon.oublier(); return fait;
+    }
     case 'GET doublon': return doublon.resume();
     case 'POST doublon': return p[1] === 'maintenant' ? doublon.maintenant() : doublon.commencer(await corps(req, 20000));
     case 'DELETE doublon': return doublon.arreter();
@@ -464,5 +492,6 @@ const serveur = http.createServer(async (req, res) => {
     res.writeHead(code, { 'content-type': 'application/json', connection: 'close' }); res.end(J({ erreur: message, position: estPg ? Number(e.position) || null : null }));
   }
 });
+serveur.requestTimeout = 3600e3; // un gros fichier sur une petite connexion prend plus que les 5 minutes d'origine
 serveur.listen(conf.port, () => console.log(`Console prête sur le port ${conf.port}`));
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { serveur.close(); bassin.end().finally(() => process.exit(0)); });

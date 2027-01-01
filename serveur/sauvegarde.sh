@@ -8,7 +8,7 @@ case "$GARDER" in '' | 0 | *[!0-9]*) GARDER=7 ;; esac
 trier() { # noms du plus récent au plus ancien ; affiche ceux à effacer
 	awk -v recentes="$1" -v jours="$GARDER" '{ j = substr($0, 6, 8); neuf = !(j in vu); if (neuf) { vu[j] = 1; n++ } if (NR > recentes && !(neuf && n <= jours)) print }'
 }
-lister() { ls -1 | grep '^base-[0-9-]*\.dump$' | sort -r; }
+lister() { for f in base-*.dump; do [ ! -f "$f" ] || echo "$f"; done | grep '^base-[0-9-]*\.dump$' | sort -r; }
 menage() {
 	recentes=24
 	# Disque presque plein : on se contente des 3 dernières et d'une par jour.
@@ -41,11 +41,12 @@ sauver() {
 		[ $(((fin - debut) * 12)) -le "$pause" ] || pause=$(((fin - debut) * 12))
 	else
 		rm -f "$essai" # une copie à moitié faite ne garde pas le disque plein
+		pause=60 # la première fois, on réessaie vite : la base finissait peut-être de démarrer
+		[ ! -f .erreur ] || pause=600
 		tail -n 3 .journal >.erreur
 		chown 1000:1000 .erreur
 		echo "Sauvegarde ratée" >&2
 		cat .erreur >&2
-		pause=600 # on réessaie vite
 	fi
 	echo $((debut + pause)) >.prochaine
 	chown 1000:1000 .prochaine

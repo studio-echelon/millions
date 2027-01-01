@@ -60,8 +60,10 @@ etat() {
 	if [ -n "$d" ]; then
 		t=$(stat -c %Y "$d")
 		echo "Dernière sauvegarde : il y a $(age "$t"), $(ls -1 "$R"/sauvegardes/base-*.dump | wc -l) gardées"
-		h=$(valeur MILLIONS_SAUVEGARDE_HEURES)
-		[ $(($(date +%s) - t)) -lt $(((${h:-1} * 2 + 1) * 3600)) ] || souci "les sauvegardes ont pris du retard. Lire : millions journaux sauvegarde"
+		p=$(cat "$R/sauvegardes/.prochaine" 2>/dev/null || echo "$t") # une grosse base se sauvegarde moins souvent
+		marge=$(((p - t) / 2))
+		[ $marge -ge 7200 ] || marge=7200
+		[ "$(date +%s)" -lt $((p + marge)) ] || souci "les sauvegardes ont pris du retard. Lire : millions journaux sauvegarde"
 	else souci "aucune sauvegarde. Lancer : millions sauvegarder"; fi
 	[ ! -f "$R/sauvegardes/.erreur" ] || souci "la dernière sauvegarde a raté : $(head -c 200 "$R/sauvegardes/.erreur" | tr '\n' ' ')"
 	if [ -f "$R/sauvegardes/.copie-externe" ]; then
@@ -94,7 +96,7 @@ case "$ordre" in
 	arreter) docker compose stop ;;
 	demarrer | appliquer) appliquer ;;
 	sauvegarder) docker compose exec -T sauvegarde sh /sauvegarde.sh une </dev/null ;;
-	sauvegardes) (cd "$R/sauvegardes" && ls -1t | grep '^base-.*\.dump$' | while read -r f; do echo "$f  $(du -h "$f" | cut -f1)"; done) ;;
+	sauvegardes) (cd "$R/sauvegardes" && ls -1t base-*.dump 2>/dev/null | while read -r f; do echo "$f  $(du -h "$f" | cut -f1)"; done) ;;
 	restaurer) exec sh "$R/code/outils/restaurer.sh" "$@" ;;
 	copie) exec sh "$R/code/outils/copie-externe.sh" "$@" ;;
 	reglages)

@@ -105,10 +105,26 @@ test('doublon : une transaction restée ouverte pendant un passage n’est pas p
   pose('insert into gros(id) values(40001)'); await passe(); assert.equal(ici('select count(*) from gros where id=40000'), '0'); const fin = new Promise((x) => p.on('exit', x)); p.stdin.end('commit;\n'); await fin;
   await passe(); assert.equal(ici('select count(*) from gros where id=40000'), '1');
 });
+test('doublon : valeurs uniques échangées, liste de choix, colonne obligatoire, règle et index ajoutés', { skip }, async () => {
+  src("create table rangs(id int primary key, place int unique, mot text); insert into rangs values(1,1,'a'),(2,2,'b'),(3,3,'c'); create table files_(id int primary key, place int, unique(place) deferrable initially immediate); insert into files_ values(1,1),(2,2); create function prix_de(i int) returns int language sql as 'select 1'"); await passe();
+  assert.equal(ici('select count(*) from files_'), '2');
+  pose("begin; update rangs set place=9 where id=1; update rangs set place=1 where id=2; update rangs set place=2 where id=1; commit; update files_ set place=3-place; insert into files_ values(3,3); alter type humeur add value 'super' after 'bien'; insert into \"Clients Été\" values('neuf','super',null,null); alter table rangs add column statut text not null default 'nouveau', add column double int generated always as (id*2) stored; create policy lecture on rangs for select to anon using (true); alter table rangs enable row level security; create index rangs_mot on rangs(mot); create or replace function prix_de(i int) returns int language sql as 'select 2'");
+  const r = await passe(); assert.deepEqual(r.dernier.tables.filter((t) => t.absentes || t.note), [], r.sortie);
+  for (const t of ['rangs', 'files_', '"Clients Été"']) assert.equal(ici(EMPREINTE(t)), src(EMPREINTE(t)), t);
+  assert.equal(ici("select attnotnull, pg_get_expr(adbin,adrelid) from pg_attribute join pg_attrdef on adrelid=attrelid and adnum=attnum where attrelid='rangs'::regclass and attname='statut'"), "t|'nouveau'::text"); assert.equal(ici("select relrowsecurity from pg_class where relname='rangs'"), 't'); assert.equal(ici("select count(*) from pg_policies where policyname='lecture'"), '1'); assert.equal(ici("select count(*) from pg_indexes where indexname='rangs_mot'"), '1');
+  assert.equal(r.dernier.remarques.length, 1, r.dernier.remarques.join('\n')); assert.match(r.dernier.remarques[0], /prix_de.*différent/); assert.equal(ici('select prix_de(1)'), '1', 'une fonction d’ici n’est pas remplacée sans vous');
+});
+test('doublon : une table bridée par des règles là-bas est un échec, pas « identique »', { skip }, async () => {
+  src("create role prudent login password 'pr'; grant usage on schema public, auth, storage to prudent; grant select on all tables in schema public, auth, storage to prudent"); await api('DELETE', 'doublon');
+  const r = await passe({ ...demande({ minutes: 15 }), base: `postgresql://prudent:pr@localhost:${PORT}/postgres` }); assert.equal(r.identique, false); assert.ok(!r.dernier.ok || /échec/.test(r.t('commandes').note), JSON.stringify(r.dernier).slice(0, 600)); assert.equal(ici('select count(*) from commandes') > 300, true);
+  await api('DELETE', 'doublon');
+});
 test('doublon arrêté, puis copie exacte qui efface, sauf une grosse part d’un coup', { skip }, async () => {
   assert.equal((await api('DELETE', 'doublon')).s, 200); assert.equal((await api('GET', 'doublon')).d.actif, false); assert.ok(!fs.readFileSync(path.join(b.sauv, '.doublon.json'), 'utf8').includes('acces'));
-  const a = await passe(demande({ minutes: 60, effacer: true })); assert.ok(a.dernier.ok, a.sortie); assert.equal(ici(EMPREINTE('gros')), src(EMPREINTE('gros'))); assert.equal(a.t('gros').plus, 0); assert.equal(a.t('auth.users').plus, PLUS, 'les comptes ne sont jamais effacés'); assert.equal(ici('select count(*) from auth.users'), String(Number(src('select count(*) from auth.users')) + PLUS));
+  src('create table mere(id int primary key); create table fille(primary key(id)) inherits(mere); insert into mere values(1); insert into fille values(2); create table petite(id int primary key); insert into petite values(1),(2),(3)');
+  const a = await passe(demande({ minutes: 60, effacer: true })); assert.ok(a.dernier.ok, a.sortie); assert.equal(ici('select count(*) from fille'), '1', 'une table fille n’est pas effacée avec sa mère'); assert.equal(ici(EMPREINTE('gros')), src(EMPREINTE('gros'))); assert.equal(a.t('gros').plus, 0); assert.equal(a.t('auth.users').plus, PLUS, 'les comptes ne sont jamais effacés'); assert.equal(ici('select count(*) from auth.users'), String(Number(src('select count(*) from auth.users')) + PLUS));
   pose("delete from gros where id=20; insert into gros(id,v) values(41000,'z')"); const s = await passe(); assert.equal(ici(EMPREINTE('gros')), src(EMPREINTE('gros'))); assert.ok(s.t('gros').recues < 25000);
+  pose('truncate petite'); const v = await passe(); assert.equal(ici('select count(*) from petite'), '3', 'vidée d’un coup là-bas : gardée ici'); assert.match(v.t('petite').note, /prudence/); assert.equal(ici('select count(*) from fille'), '1');
   pose('delete from gros where id>100'); const g = await passe(); assert.match(g.t('gros').note, /prudence/); assert.ok(Number(ici('select count(*) from gros')) > 19000); assert.equal(g.identique, false);
 });
 test('doublon : Supabase refuse, on le dit et rien ne bouge', { skip }, async () => {

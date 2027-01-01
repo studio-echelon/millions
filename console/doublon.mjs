@@ -26,9 +26,9 @@ export function creerDoublon({ dossier, secret, transfert, refuse }) {
   }
   async function note(debut, e) {
     if (!m.actif) return; // arrêté pendant le passage
-    const f = e.fichiers || {}; const ok = e.etape === 'ok'; const pbF = f.etat === 'rate' ? f.message : f.rates?.length ? `${f.rates.length} fichiers n'ont pas pu être copiés` : '';
+    const f = e.fichiers || {}; const ok = e.etape === 'ok'; const pbF = f.etat === 'coupe' ? 'La copie des fichiers a été interrompue' : f.etat === 'rate' ? f.message : f.rates?.length ? `${f.ratesEnTout ?? f.rates.length} fichiers n'ont pas pu être copiés` : '';
     const tables = ok ? e.tables : m.dernier?.tables || [];
-    m.dernier = { debut, fin: new Date().toISOString(), ok, message: ok ? pbF : e.message, recues: ok ? tables.reduce((a, t) => a + t.recues, 0) : 0, fichiers: f.copies || 0, tables, remarques: e.remarques || [] };
+    m.dernier = { debut, fin: new Date().toISOString(), ok, message: ok ? pbF : e.message, recues: ok ? tables.reduce((a, t) => a + t.recues, 0) : 0, fichiers: f.copies || 0, fichiersOk: pbF ? false : f.etat === 'fini' ? true : null, tables, remarques: e.remarques || [] };
     if (ok) m.dernierBon = debut;
     m.prochain = Date.now() + (ok ? m.minutes : Math.min(m.minutes, 15)) * 60000;
     m.historique = [{ quand: debut, ok, recues: m.dernier.recues, fichiers: m.dernier.fichiers, message: m.dernier.message || undefined }, ...m.historique].slice(0, 48);
@@ -50,10 +50,12 @@ export function creerDoublon({ dossier, secret, transfert, refuse }) {
   async function arreter() {
     await lire(); m = { historique: m.historique, dernier: m.dernier, dernierBon: m.dernierBon, actif: false }; await garder(); return { ok: true };
   }
+  /** Un transfert simple vient de partir : son bilan compte, plus celui du doublon d'avant. */
+  async function oublier() { await lire(); if (!m.actif && m.dernierBon) { m = { historique: [], actif: false }; await garder(); } }
   async function resume() {
     await lire(); if (!m.actif) return { actif: false, dernierBon: m.dernierBon || null };
     const { acces, ...reste } = m; const t = m.dernier?.tables || [];
-    return { ...reste, prochain: new Date(m.prochain).toISOString(), enCours, identique: !!m.dernier?.ok && t.every((x) => !x.absentes && !x.note && !x.plus), gardees: t.reduce((a, x) => a + x.plus, 0) };
+    return { ...reste, prochain: new Date(m.prochain).toISOString(), enCours, identique: !!m.dernier?.ok && m.dernier.fichiersOk !== false && t.every((x) => !x.absentes && !x.note && !x.plus), fichiers_suivis: m.dernier ? m.dernier.fichiersOk !== null : undefined, gardees: t.reduce((a, x) => a + x.plus, 0) };
   }
   async function battre() {
     await lire(); if (!m.actif || enCours || Date.now() < m.prochain) return;
@@ -61,5 +63,5 @@ export function creerDoublon({ dossier, secret, transfert, refuse }) {
     try { await passage(ouvre(m.acces)); } catch (e) { if (e.code !== 409) await note(debut, { etape: 'erreur', message: e.message }); }
   }
   const demarrer = () => { setInterval(() => battre().catch((e) => console.error('Doublon :', e.message)), Number(process.env.MILLIONS_DOUBLON_MS) || 20000).unref(); };
-  return { commencer, maintenant, arreter, resume, demarrer };
+  return { commencer, maintenant, arreter, oublier, resume, demarrer };
 }

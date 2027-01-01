@@ -175,9 +175,11 @@ services:
       - ../code/serveur/lecture.sql:/lecture.sql:ro
       - ../code/serveur/transfert.sh:/transfert.sh:ro
       - ../sauvegardes:/sauvegardes
+    # Au premier démarrage, ces deux-là modifient encore la base : une sauvegarde prise à ce moment raterait.
     depends_on:
-      db:
-        condition: service_healthy
+      db: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      storage: { condition: service_healthy }
 
 volumes:
   caddy-data:

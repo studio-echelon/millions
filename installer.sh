@@ -201,6 +201,7 @@ if [ -f "$CIBLE/.repris" ]; then
 	sh "$CIBLE/code/outils/restaurer.sh" derniere --oui --sans-copie
 	rm -f "$CIBLE/.repris" coffre.cle roles.sql fichiers.attributs
 fi
+docker compose exec -T sauvegarde sh /sauvegarde.sh une </dev/null >/dev/null || echo "La première sauvegarde a raté, elle sera retentée. Pour voir pourquoi : millions" >&2
 touch "$CIBLE/.installe"
 trap - EXIT
 

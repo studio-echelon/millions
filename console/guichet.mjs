@@ -7,9 +7,10 @@ const PAQUET = 1000; const EN_VOL = 3; const FILE_MAX = n(E.MILLIONS_GUICHET_FIL
 const PAR_SECONDE = n(E.MILLIONS_GUICHET_PAR_SECONDE, 20); const RAFALE = PAR_SECONDE * 5;
 const STRIPE = { cle: E.STRIPE_CLE_SECRETE || '', secrets: (E.STRIPE_SECRET_WEBHOOK || '').split(',').map((x) => x.trim()).filter(Boolean), url: E.MILLIONS_STRIPE_URL || 'https://api.stripe.com', retour: E.MILLIONS_PAIEMENT_RETOUR || '',
   prix: new Map((E.MILLIONS_PAIEMENT_PRIX || '').split(',').map((x) => x.trim().split(':')).filter((x) => x[0])) }; // price_123:pro,price_456:equipe
-const bassin = new pg.Pool({ host: E.POSTGRES_HOST || 'db', port: Number(E.POSTGRES_PORT || 5432), user: E.MILLIONS_GUICHET_USER || 'authenticator', password: E.POSTGRES_PASSWORD, database: E.POSTGRES_DB || 'postgres', options: '-c role=service_role', application_name: 'millions-guichet', max: EN_VOL + 3, connectionTimeoutMillis: 3000, statement_timeout: 15000, query_timeout: 20000, keepAlive: true });
-bassin.on('error', () => {});
-bassin.on('connect', (c) => c.on('error', () => {})); // sans cela, une coupure en pleine transaction arrêterait tout le programme
+const ACCES = { host: E.POSTGRES_HOST || 'db', port: Number(E.POSTGRES_PORT || 5432), user: E.MILLIONS_GUICHET_USER || 'authenticator', password: E.POSTGRES_PASSWORD, database: E.POSTGRES_DB || 'postgres', options: '-c role=service_role', application_name: 'millions-guichet', connectionTimeoutMillis: 3000, statement_timeout: 15000, query_timeout: 20000, keepAlive: true };
+const bassin = new pg.Pool({ ...ACCES, max: EN_VOL + 2 }); // les messages
+const caisse = new pg.Pool({ ...ACCES, max: 3, connectionTimeoutMillis: 10000 }); // les paiements à part : Stripe lent ne ralentit pas les messages
+for (const b of [bassin, caisse]) { b.on('error', () => {}); b.on('connect', (c) => c.on('error', () => {})); } // sans cela, une coupure en pleine transaction arrêterait tout le programme
 class Refus extends Error { constructor(code, message, plus = {}) { super(message); this.code = code; this.plus = plus; } }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const dort = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,8 +63,8 @@ function pousse() {
 }
 let prevu = false; const bientot = () => { if (!prevu) { prevu = true; setImmediate(() => { prevu = false; pousse(); }); } };
 setInterval(() => { const t = Date.now(); for (const m of file) { if (t - m.t > ATTENTE_MAX) rend(m, { code: 503, message: 'La base ne répond pas. Renvoyez avec la même clé, il n’y aura pas de doublon', cle: m.cle }); else break; } file = file.filter((m) => !m.fini); }, 1000).unref();
-async function messages(req, corps) {
-  const c = personne(req); const lot = Array.isArray(corps); const l = lot ? corps : [corps]; if (!l.length || l.length > 100) throw new Refus(400, 'De 1 à 100 messages');
+async function messages(c, corps) {
+  const lot = Array.isArray(corps); const l = lot ? corps : [corps]; if (!l.length || l.length > 100) throw new Refus(400, 'De 1 à 100 messages');
   for (const m of l) if (!m || typeof m !== 'object' || !UUID.test(m.conversation) || typeof m.texte !== 'string' || !m.texte.trim() || m.texte.length > 8000 || /\0/.test(m.texte) || (m.cle != null && !UUID.test(m.cle))) throw new Refus(400, 'Il faut conversation, texte (8 000 caractères au plus) et, si vous voulez, cle (un UUID)');
   if (ferme || file.length + l.length > FILE_MAX || poids > POIDS_MAX) throw new Refus(503, 'Trop de monde, réessayez', { 'retry-after': 2 }); mesure(c.sub, l.length);
   const r = await Promise.all(l.map((m) => new Promise((ok) => { poids += m.texte.length; file.push({ conversation: m.conversation, texte: m.texte, cle: (m.cle || cleNeuve()).toLowerCase(), auteur: c.sub, t: Date.now(), ok }); bientot(); })));
@@ -114,7 +115,7 @@ async function evenement(req, brut) {
   return traite(JSON.parse(brut));
 }
 async function traite(e) {
-  const o = e.data?.object; if (!e.id || !o) throw new Refus(400, 'Événement illisible'); const client = o.object === 'customer' ? o.id : ref(o.customer); const c = await bassin.connect();
+  const o = e.data?.object; if (!e.id || !o) throw new Refus(400, 'Événement illisible'); const client = o.object === 'customer' ? o.id : ref(o.customer); const c = await caisse.connect();
   try {
     await c.query('begin'); await c.query('select pg_advisory_xact_lock(hashtextextended($1,7))', [client || e.id]); // un client à la fois, dans l'ordre
     const deja = (await c.query(`insert into public.evenements_stripe as v (id, type, client, contenu, cree_le) values($1,$2,$3,$4,$5) on conflict (id) do update set recu_le=v.recu_le returning traite_le`, [e.id, e.type, client, e, date(e.created)])).rows[0].traite_le;
@@ -127,41 +128,49 @@ async function traite(e) {
 }
 // Rattrapage : après une panne ou une sauvegarde remise en place, on redemande à Stripe ce qui manque (il garde 30 jours).
 const TYPES = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'invoice.paid', 'invoice.payment_failed', 'charge.refunded', 'charge.dispute.funds_withdrawn', 'charge.dispute.funds_reinstated', 'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.paused', 'customer.subscription.resumed'];
+let remonte = false; // au premier rattrapage, les 30 jours entiers : un paiement arrivé entre-temps ne cache pas un trou plus ancien
 async function rattrape() {
-  const der = (await bassin.query('select extract(epoch from max(cree_le))::float8 t from public.evenements_stripe')).rows[0].t; const mois = Date.now() / 1000 - 30 * 86400; const depuis = Math.floor(Math.max(mois, der ? der - 3 * 86400 : 0)); const manque = []; let apres = '';
+  const der = remonte && (await caisse.query('select extract(epoch from max(cree_le))::float8 t from public.evenements_stripe')).rows[0].t; const mois = Date.now() / 1000 - 30 * 86400; const depuis = Math.floor(Math.max(mois, der ? der - 3 * 86400 : 0)); const manque = []; let apres = '';
   for (;;) {
     const p = new URLSearchParams([['limit', '100'], ['created[gte]', String(depuis)], ...TYPES.map((t) => ['types[]', t]), ...(apres ? [['starting_after', apres]] : [])]); const l = await stripe(`events?${p}`); if (!l.data.length) break;
-    const la = new Set((await bassin.query('select id from public.evenements_stripe where id = any($1)', [l.data.map((e) => e.id)])).rows.map((x) => x.id)); manque.push(...l.data.filter((e) => !la.has(e.id))); if (!l.has_more) break; apres = l.data.at(-1).id;
+    const la = new Set((await caisse.query('select id from public.evenements_stripe where id = any($1)', [l.data.map((e) => e.id)])).rows.map((x) => x.id)); manque.push(...l.data.filter((e) => !la.has(e.id))); if (!l.has_more) break; apres = l.data.at(-1).id;
   }
-  let faits = 0; for (const e of manque.reverse()) await traite(e).then(() => { faits++; }, () => {}); // un événement fautif n'arrête pas les autres
+  remonte = true; let faits = 0; for (const e of manque.reverse()) await traite(e).then(() => { faits++; }, () => {}); // un événement fautif n'arrête pas les autres
   if (manque.length) console.log(`${faits} événement(s) de paiement rattrapé(s) sur ${manque.length}`);
 }
 if (STRIPE.cle) { let court = false; const va = async () => { if (court) return; court = true; await rattrape().catch((e) => { if (e.code !== '42P01') console.error('Rattrapage des paiements remis à plus tard :', e.message); }); court = false; }; setTimeout(va, n(E.MILLIONS_RATTRAPAGE_MS, 20000)).unref(); setInterval(va, 3600e3).unref(); }
-async function payer(req, d) {
-  const c = personne(req); mesure(c.sub, 10); const prix = d?.prix; if (!STRIPE.prix.has(prix)) throw new Refus(400, 'Prix inconnu'); if (!/^https?:\/\//.test(STRIPE.retour)) throw new Refus(501, 'MILLIONS_PAIEMENT_RETOUR n’est pas réglé');
+async function payer(c, d) {
+  mesure(c.sub, 10); const prix = d?.prix; if (!STRIPE.prix.has(prix)) throw new Refus(400, 'Prix inconnu'); if (!/^https?:\/\//.test(STRIPE.retour)) throw new Refus(501, 'MILLIONS_PAIEMENT_RETOUR n’est pas réglé');
   const p = await stripe(`prices/${encodeURIComponent(prix)}`); const abo = p.type === 'recurring';
-  if (abo && (await bassin.query("select 1 from public.abonnements where compte=$1 and statut in ('essai','actif','impaye') and fin_le>now()", [c.sub])).rowCount) throw new Refus(409, 'Vous avez déjà un abonnement');
-  const client = (await bassin.query('select client from public.clients_paiement where compte=$1 order by depuis desc limit 1', [c.sub])).rows[0]?.client; const u = new URL(STRIPE.retour); const bon = new URL(u); bon.searchParams.set('paiement', 'fait'); const non = new URL(u); non.searchParams.set('paiement', 'annule');
+  if (abo && (await caisse.query("select 1 from public.abonnements where compte=$1 and statut in ('essai','actif','impaye') and fin_le>now()", [c.sub])).rowCount) throw new Refus(409, 'Vous avez déjà un abonnement');
+  const client = (await caisse.query('select client from public.clients_paiement where compte=$1 order by depuis desc limit 1', [c.sub])).rows[0]?.client; const u = new URL(STRIPE.retour); const bon = new URL(u); bon.searchParams.set('paiement', 'fait'); const non = new URL(u); non.searchParams.set('paiement', 'annule');
   const s = await stripe('checkout/sessions', { mode: abo ? 'subscription' : 'payment', 'line_items[0][price]': prix, 'line_items[0][quantity]': '1', client_reference_id: c.sub, 'metadata[compte]': c.sub, [abo ? 'subscription_data[metadata][compte]' : 'payment_intent_data[metadata][compte]']: c.sub, success_url: String(bon), cancel_url: String(non), ...(client ? { customer: client } : { ...(c.email ? { customer_email: c.email } : {}), ...(abo ? {} : { customer_creation: 'always' }) }) }, `millions-${c.sub}-${prix}-${client || 0}-${Math.floor(Date.now() / 600000)}`); // deux clics, une seule page
   return [200, { url: s.url }];
 }
-async function gerer(req) {
-  const c = personne(req); mesure(c.sub, 10); const client = (await bassin.query('select client from public.clients_paiement where compte=$1 order by depuis desc limit 1', [c.sub])).rows[0]?.client; if (!client) throw new Refus(404, 'Aucun paiement pour ce compte');
+async function gerer(c) {
+  mesure(c.sub, 10); const client = (await caisse.query('select client from public.clients_paiement where compte=$1 order by depuis desc limit 1', [c.sub])).rows[0]?.client; if (!client) throw new Refus(404, 'Aucun paiement pour ce compte');
   return [200, { url: (await stripe('billing_portal/sessions', { customer: client, ...(STRIPE.retour ? { return_url: STRIPE.retour } : {}) })).url }];
 }
 
 /* ---------- porte ---------- */
-async function lis(req, max) { const l = []; let t = 0; for await (const x of req) { t += x.length; if (t > max) throw new Refus(413, 'Trop lourd'); l.push(x); } return Buffer.concat(l); }
+let enMain = 0; // octets reçus et pas encore traités, toutes demandes confondues : au-delà, on refuse au lieu de manquer de mémoire
+async function lis(req, max) {
+  const l = []; let t = 0;
+  try { for await (const x of req) { t += x.length; enMain += x.length; if (t > max) throw new Refus(413, 'Trop lourd'); if (enMain > 64e6) throw new Refus(503, 'Trop de monde, réessayez', { 'retry-after': 2, connection: 'close' }); l.push(x); } return Buffer.concat(l); } finally { enMain -= t; }
+}
+const vivante = () => Promise.race([bassin.query('select 1').then(() => true, () => false), dort(2000).then(() => false)]);
 const ENTETES = { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 const serveur = http.createServer(async (req, res) => {
   const rep = (code, d, plus) => { if (!res.headersSent) { res.writeHead(code, { ...ENTETES, ...plus }); res.end(d === undefined ? '' : JSON.stringify(d)); } };
   try {
     const p = req.url.split('?')[0].replace(/^\/millions\/v1\//, '');
     if (req.method === 'OPTIONS') return rep(204, undefined, { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-max-age': '86400' });
-    if (req.method === 'GET' && req.url === '/sante') return rep(200, { attente: file.length, ecrits, paquets, base: !panneJusqua });
+    if (req.method === 'GET' && req.url === '/sante') return rep(200, { attente: file.length, ecrits, paquets, base: !panneJusqua && await vivante() });
     if (req.method !== 'POST') throw new Refus(404, 'Rien ici');
-    const json = async () => { const b = await lis(req, 4e6); try { return JSON.parse(b); } catch { throw new Refus(400, 'JSON illisible'); } }; let r;
-    if (p === 'messages') { if (req.headers.authorization) personne(req); r = await messages(req, await json()); } else if (p === 'stripe') r = await evenement(req, await lis(req, 1e6)); else if (p === 'payer') r = await payer(req, await json()); else if (p === 'gerer') r = await gerer(req); else throw new Refus(404, 'Rien ici');
+    const json = async (max) => { const b = await lis(req, max); try { return JSON.parse(b); } catch { throw new Refus(400, 'JSON illisible'); } }; let r;
+    // On sait qui parle avant de lire ce qu'il envoie.
+    if (p === 'messages') r = await messages(personne(req), await json(4e6)); else if (p === 'payer') r = await payer(personne(req), await json(4000)); else if (p === 'gerer') r = await gerer(personne(req));
+    else if (p === 'stripe') r = await evenement(req, await lis(req, 1e6)); else throw new Refus(404, 'Rien ici');
     rep(...r);
   } catch (e) { if (!(e instanceof Refus)) console.error('Guichet :', e.code || '', e.message); rep(e instanceof Refus ? e.code : 503, { message: e instanceof Refus ? e.message : 'Réessayez' }, e instanceof Refus ? { ...e.plus, ...(e.code === 413 ? { connection: 'close' } : {}) } : {}); }
 });

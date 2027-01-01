@@ -53,7 +53,7 @@ test('comptes', async () => {
   assert.equal((await ap('DELETE', `comptes/${c.id}`)).s, 200); assert.equal((await ap('GET', 'comptes?texte=neuf')).d.total, 0); assert.equal((await ap('DELETE', 'comptes/..%2f..')).s, 400);
 });
 test('fichiers', async () => {
-  assert.equal((await ap('POST', `fichiers/modeles-3d?chemin=${encodeURIComponent('été/a b.glb')}`, 'contenu')).s, 200); const l = (await ap('GET', `fichiers/modeles-3d?dans=${encodeURIComponent('été')}`)).d; assert.deepEqual([l[0].nom, l[0].taille], ['a b.glb', 7]);
+  assert.equal((await ap('POST', `fichiers/modeles-3d?chemin=${encodeURIComponent('été/a b.glb')}`, 'contenu')).s, 200); const l = (await ap('GET', `fichiers/modeles-3d?dans=${encodeURIComponent('été')}`)).d; assert.equal(l.suite, false); assert.deepEqual([l.liste[0].nom, l.liste[0].taille], ['a b.glb', 7]);
   assert.equal((await ap('POST', 'fichiers/modeles-3d?chemin=../x', 'a')).s, 400); assert.equal((await ap('DELETE', `fichiers/modeles-3d?chemin=${encodeURIComponent('été/a b.glb')}`)).s, 200);
 });
 test('sauvegardes', async () => {

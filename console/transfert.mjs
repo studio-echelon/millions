@@ -34,25 +34,30 @@ export function creerTransfert({ dossier, stockage, cle, bassin, refuse }) {
   }
 
   async function copieFichiers(a, d) {
-    const source = new pg.Client(a.pg); source.on('error', () => {}); await source.connect();
-    let l; try { await source.query('set default_transaction_read_only = on'); l = (await source.query("select bucket_id seau, name nom, coalesce((metadata->>'size')::bigint,0) taille, metadata->>'mimetype' type, metadata->>'cacheControl' cache, updated_at date, to_jsonb(o)->>'owner_id' proprio from storage.objects o order by bucket_id, name")).rows; } finally { source.end().catch(() => {}); }
-    const cleDe = (f) => `${f.seau}/${f.nom}`;
-    const deja = new Map((await bassin.query("select bucket_id seau, name nom, coalesce((metadata->>'size')::bigint,0) taille, updated_at date from storage.objects")).rows.map((f) => [cleDe(f), f]));
-    const bilan = { etat: 'encours', fait: 0, total: l.length, copies: 0, rates: [] }; await pose(bilan); const file = [...l];
-    await Promise.all(Array.from({ length: 4 }, async () => {
-      for (let f; (f = file.shift()); bilan.fait++) {
-        const x = deja.get(cleDe(f)); if (x && (d.garder || (x.taille === f.taille && x.date >= f.date))) continue;
-        const url = `/object/${[f.seau, ...f.nom.split('/')].map(encodeURIComponent).join('/')}`;
-        try {
-          const r = await fetch(`${a.adresse}/storage/v1${url}`, { headers: a.entetes }); if (!r.ok) throw new Error(`lecture refusée (${r.status})`);
-          const e = await fetch(stockage + url, { method: 'POST', body: r.body, duplex: 'half', headers: { authorization: `Bearer ${cle}`, apikey: cle, 'content-type': f.type || 'application/octet-stream', 'cache-control': f.cache || 'max-age=3600', 'x-upsert': 'true' } });
-          if (!e.ok) throw new Error(`écriture refusée (${e.status}) ${(await e.text()).slice(0, 120)}`);
-          // Vos règles « chacun ses fichiers » s'appuient sur le propriétaire : il doit suivre.
-          if (f.proprio) await bassin.query('update storage.objects set owner_id = $3 where bucket_id = $1 and name = $2', [f.seau, f.nom, f.proprio]);
-          bilan.copies++;
-        } catch (e) { if (bilan.rates.length < 200) bilan.rates.push(`${cleDe(f)} : ${e.message}`); }
-      }
-    }));
+    // Chaque lecture ouvre et ferme sa connexion : une longue copie ne tient pas à un seul fil. Sans row_security, un compte bridé ne verrait qu'une partie des fichiers sans le dire.
+    const laBas = async (sql, valeurs) => {
+      const c = new pg.Client(a.pg); c.on('error', () => {}); await c.connect();
+      try { await c.query('set default_transaction_read_only = on; set row_security = off'); return (await c.query(sql, valeurs)).rows; } finally { c.end().catch(() => {}); }
+    };
+    const cleDe = (f) => `${f.seau}/${f.nom}`; const PAGE = 5000;
+    const bilan = { etat: 'encours', fait: 0, total: (await laBas('select count(*)::int n from storage.objects'))[0].n, copies: 0, rates: [], ratesEnTout: 0 }; await pose(bilan);
+    for (let l, apres = ['', '']; (l = await laBas("select bucket_id seau, name nom, coalesce((metadata->>'size')::bigint,0) taille, metadata->>'mimetype' type, metadata->>'cacheControl' cache, updated_at date, to_jsonb(o)->>'owner_id' proprio from storage.objects o where (bucket_id, name) > ($1, $2) order by bucket_id, name limit $3", [...apres, PAGE])).length; apres = [l.at(-1).seau, l.at(-1).nom]) {
+      const deja = new Map((await bassin.query("select o.bucket_id seau, o.name nom, coalesce((o.metadata->>'size')::bigint,0) taille, o.updated_at date from unnest($1::text[], $2::text[]) x(s, n) join storage.objects o on o.bucket_id = x.s and o.name = x.n", [l.map((f) => f.seau), l.map((f) => f.nom)])).rows.map((f) => [cleDe(f), f])); const file = [...l];
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        for (let f; (f = file.shift()); bilan.fait++) {
+          const x = deja.get(cleDe(f)); if (x && (d.garder || (x.taille === f.taille && x.date >= f.date))) continue;
+          const url = `/object/${[f.seau, ...f.nom.split('/')].map(encodeURIComponent).join('/')}`;
+          try {
+            const r = await fetch(`${a.adresse}/storage/v1${url}`, { headers: a.entetes }); if (!r.ok) throw new Error(`lecture refusée (${r.status})`);
+            const e = await fetch(stockage + url, { method: 'POST', body: r.body, duplex: 'half', headers: { authorization: `Bearer ${cle}`, apikey: cle, 'content-type': f.type || 'application/octet-stream', 'cache-control': f.cache || 'max-age=3600', 'x-upsert': 'true' } });
+            if (!e.ok) throw new Error(`écriture refusée (${e.status}) ${(await e.text()).slice(0, 120)}`);
+            // Vos règles « chacun ses fichiers » s'appuient sur le propriétaire : il doit suivre.
+            if (f.proprio) await bassin.query('update storage.objects set owner_id = $3 where bucket_id = $1 and name = $2', [f.seau, f.nom, f.proprio]);
+            bilan.copies++;
+          } catch (e) { bilan.ratesEnTout++; if (bilan.rates.length < 200) bilan.rates.push(`${cleDe(f)} : ${e.message}`); }
+        }
+      }));
+    }
     await pose({ ...bilan, etat: 'fini' });
   }
 
