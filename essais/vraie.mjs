@@ -9,6 +9,10 @@ export const api = async (p, o = {}, jeton) => { const r = await fetch(A + p, { 
 export const mcp = async (sql) => { const r = await fetch(`${C}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${env.MILLIONS_MCP_JETON}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'lire_sql', arguments: { sql } } }) }); return (await r.json()).result; };
 export const sql = async (s, ecriture = true) => (await con('POST', 'requete', { ecriture, sql: s })).lignes;
 export const pas = async (nom, f) => { const t = Date.now(); await f(); console.log(`ok  ${nom} (${Math.round((Date.now() - t) / 1000)} s)`); };
+/** Comme « pas », mais un raté n'arrête pas la suite : on veut voir tous les défauts d'un coup. */
+const rates = [];
+export const tente = async (nom, f) => { try { await pas(nom, f); } catch (e) { rates.push(nom); console.log(`RATÉ  ${nom}\n${e.stack}`); } };
+export const bilan = (bon) => { if (rates.length) { console.log(`${rates.length} raté(s) : ${rates.join(' ; ')}`); process.exit(1); } console.log(bon); };
 export const jusqua = async (nom, f, s = 60) => { const fin = Date.now() + s * 1000; for (;;) { try { return await f(); } catch (e) { if (Date.now() > fin) throw new Error(`${nom} : ${e.message}`, { cause: e }); await dort(3); } } };
 export const entre = () => jusqua('console', () => con('POST', 'entree', { motDePasse: env.MILLIONS_MOT_DE_PASSE }));
 export const lance = (c, ...a) => execFileSync(c, a, { stdio: 'inherit' });
