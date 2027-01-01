@@ -93,8 +93,8 @@ function freine(ip) {
   if (e && Date.now() - e.t >= 60000) echecs.delete(ip);
 }
 function note(ip) {
-  if (echecs.size > 5000) echecs.clear();
-  const e = echecs.get(ip) || { n: 0 };
+  const e = echecs.get(ip) || { n: 0 }; echecs.delete(ip);
+  if (echecs.size > 5000) echecs.delete(echecs.keys().next().value); // le plus ancien s'en va, jamais tous d'un coup
   echecs.set(ip, { n: e.n + 1, t: Date.now() });
 }
 
