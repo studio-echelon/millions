@@ -4,7 +4,7 @@ Millions installe les briques libres de Supabase (base PostgreSQL, comptes, API,
 
 ![La console en mouvement](docs/console.gif)
 
-Le diamant est fait de milliers de points, un par donnée. Chaque service en tient une part : s'il tombe en panne, sa part se détache et tombe.
+Le diamant est fait de milliers de points. Chaque service en tient une part : s'il tombe en panne, sa part se détache et tombe.
 
 ![Deux services en panne](docs/panne.png)
 
@@ -49,7 +49,7 @@ La 3D tourne dans l'ordinateur du visiteur, pas sur le serveur : celui-ci ne fai
 Dans Claude Code, sur votre ordinateur :
 
 ```
-/plugin marketplace add <compte>/<dépôt>
+/plugin marketplace add InkFightOfficial/millions
 /plugin install millions@millions
 ```
 
@@ -60,28 +60,58 @@ Puis dites « installe Millions sur mon VPS ». Claude vérifie le serveur, inst
 Il faut un serveur Ubuntu ou Debian neuf, et trois noms chez votre hébergeur de domaine qui mènent à son adresse : `api.exemple.fr`, `console.exemple.fr` et `studio.exemple.fr`.
 
 ```sh
-git clone <adresse de ce dépôt> && cd millions
+git clone https://github.com/InkFightOfficial/millions.git && cd millions
 sudo sh installer.sh --domaine exemple.fr --cout 17.64
 ```
 
-Le mot de passe de la console s'affiche à la fin. Il est aussi dans `/opt/millions/.env`, avec toutes les clés : ne partagez jamais ce fichier.
+Coupé en route ? Relancez la même commande, elle reprend. Le mot de passe de la console s'affiche à la fin ; pour le revoir, `millions mot-de-passe`.
 
-Studio, le tableau de bord officiel de Supabase, est installé aussi, protégé par les lignes `DASHBOARD_` du `.env`. Il a tous les droits sur la base. Deux options :
+### Une seule commande : `millions`
+
+Tapez `millions` sur le serveur : elle dit ce qui marche, ce qui cloche, et comment le régler.
+
+```
+Services : 15 sur 15 en marche
+Console : https://console.exemple.fr
+API : https://api.exemple.fr
+Disque : 31 % pris, 66G libres
+Mémoire : 2175 Mo sur 11940
+Dernière sauvegarde : il y a 12 min, 24 gardées
+Copie ailleurs : il y a 40 min
+Tout va bien.
+```
+
+Tout est rangé dans un seul dossier, avec un mode d'emploi que Claude lit en arrivant :
+
+```
+/opt/millions
+├── CLAUDE.md      où sont les choses, quoi faire quand ça va mal
+├── supabase/      les logiciels officiels, vos réglages (.env), vos données
+├── sites/         un fichier par site web
+├── www/           les pages de ces sites
+├── sauvegardes/   la base, toutes les heures
+├── journaux/      copie externe, dernière restauration
+└── code/          Millions
+```
+
+`supabase/.env` contient toutes les clés : ne partagez jamais ce fichier.
+
+Studio, le tableau de bord officiel de Supabase, est installé aussi, protégé par son propre mot de passe (`millions mot-de-passe`). Il a tous les droits sur la base. Deux options :
 
 - `--sans-studio` : plus léger, avec la console Millions seule.
 - `--journaux` : ajoute les journaux de tous les services dans Studio. Il faut 8 Go de mémoire. L'outil qui les ramasse accède à Docker, donc à tout le serveur.
 
 Ensuite :
 
-1. **Courriels.** Remplissez les lignes `SMTP_` de `/opt/millions/.env`, puis `sh run.sh recreate auth`. Sans ça, ni confirmation d'inscription ni mot de passe oublié.
-2. **Copie ailleurs.** Suivez le haut de `outils/copie-externe.sh`. Une sauvegarde gardée sur le même serveur disparaît avec lui.
-3. **Vos sites.** Un exemple prêt à copier est dans `/opt/millions/sites`.
+1. **Courriels.** `millions reglages`, lignes `SMTP_`. Sans ça, ni confirmation d'inscription ni mot de passe oublié.
+2. **Copie ailleurs.** `millions copie u123456@u123456.your-storagebox.de 23`. Une sauvegarde gardée sur le même serveur disparaît avec lui.
+3. **Vos sites.** Copiez l'exemple de `/opt/millions/sites`, puis `millions sites`. Un fichier mal écrit est refusé sans rien couper.
 
 ## Venir de Supabase
 
 ![Un transfert en cours](docs/transfert.png)
 
-Dans la console, page **Transfert** : collez l'adresse de la base et la clé secrète de l'ancien projet.
+Dans la console, page **Transfert** : choisissez « Une seule fois », puis collez l'adresse de la base et la clé secrète de l'ancien projet.
 
 - **Rien n'est supprimé.** Supabase est seulement lu. Ici, le transfert ajoute les lignes et met à jour celles qui ont la même clé. Une sauvegarde part avant.
 - **On peut le relancer.** Seuls les ajouts et les changements arrivent, rien n'est doublé.
@@ -90,10 +120,10 @@ Dans la console, page **Transfert** : collez l'adresse de la base et la clé sec
 
 | Suit | À refaire à la main |
 |---|---|
-| Tables, données, vues, index, règles d'accès | Edge Functions (dans `volumes/functions`) |
+| Tables, données, vues, index, règles d'accès | Edge Functions (dans `supabase/volumes/functions`) |
 | Fonctions SQL et déclencheurs, même ceux posés sur les comptes | Connexion par Google, GitHub, etc. |
 | Comptes, avec leurs mots de passe | Tâches planifiées et secrets du Vault |
-| Fichiers, avec leur propriétaire et leurs règles | Règles modifiées sur une table déjà copiée |
+| Fichiers, avec leur propriétaire et leurs règles | Fonctions, règles ou types modifiés après un premier transfert (la page les liste) |
 | Tables suivies en temps réel | Réglages des courriels |
 
 Une ligne effacée sur Supabase après un premier transfert reste ici. Une table sans clé primaire ne peut qu'ajouter : une ligne modifiée là-bas arrive en plus de l'ancienne.
@@ -110,7 +140,7 @@ Pour essayer sans risque : vos sites restent sur Supabase, et Millions suit tout
 - **Les effacements.** Une ligne effacée là-bas reste ici et la console la compte. Cochez « Effacer aussi ici » pour une copie exacte. Même là, les comptes et les fichiers restent, et une grosse part d'une table effacée d'un coup est gardée par prudence.
 - **L'accès à Supabase** est gardé chiffré avec `MILLIONS_SECRET`, et oublié quand vous arrêtez.
 
-Ce n'est pas instantané : entre deux passages, Millions a du retard. Un type de colonne ou une règle changés là-bas ne suivent pas. Avant de basculer un site, rattrapez une dernière fois, puis arrêtez le doublon.
+Ce n'est pas instantané : entre deux passages, Millions a du retard. Les ajouts suivent : tables, colonnes, index, règles. Un type, une fonction ou une règle modifiés là-bas ne suivent pas, la page les liste. Si un compte est supprimé là-bas puis recréé avec la même adresse, l'ancien reste ici et le nouveau ne peut pas entrer : l'écart s'affiche, à vous de choisir lequel garder. Avant de basculer un site, rattrapez une dernière fois, puis arrêtez le doublon.
 
 ## Est-ce aussi bien que Supabase ?
 
@@ -121,7 +151,7 @@ Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, 
 | Code de vos sites | | Le même, sauf l'adresse et la clé |
 | Panne du serveur | Leur équipe s'en occupe | Vous, avec la dernière sauvegarde |
 | Mises à jour | Faites pour vous | Une commande à lancer |
-| Retour en arrière | À la minute, en option payante | Au jour près |
+| Retour en arrière | À la minute, en option payante | À l'heure près sur 24 heures, puis un par jour pendant 7 jours |
 | Fichiers loin du serveur | Servis par un CDN mondial | Servis depuis un seul endroit |
 | Copies de test (branches) | Oui | Non |
 | Console | Très complète | Studio, leur tableau de bord en version auto-hébergée, plus la console Millions |
@@ -159,7 +189,7 @@ Tapez `/` dans Claude Code, puis `millions` : `bilan`, `doublon`, `inscrits`, `a
 Pour ajouter la vôtre, dites à Claude « ajoute une commande qui me donne les ventes du jour », ou passez par la page **Commandes**. C'est une requête SELECT avec un nom ; `$1` y devient une valeur demandée. Aucune commande ne peut modifier la base. Elles sont gardées dans `sauvegardes/commandes.json`.
 
 - Le jeton permet de **tout lire**, y compris les courriels et les mots de passe chiffrés des comptes, et ce que Claude lit part chez Anthropic. Ne le donnez qu'aux personnes qui ont déjà le mot de passe de la console.
-- Pour autoriser l'écriture : `MILLIONS_MCP_ECRITURE=1` dans `.env`. Pour tout couper : `MILLIONS_MCP_JETON=` vide. Puis `sh run.sh recreate console sauvegarde`.
+- Pour autoriser l'écriture : `millions regler MILLIONS_MCP_ECRITURE 1`. Pour tout couper : `millions regler MILLIONS_MCP_JETON ""`. Pour rouvrir : un jeton de 32 caractères au moins.
 - La lecture passe par un utilisateur PostgreSQL à part, `millions_lecture`, qui n'a aucun droit d'écriture ni sur les fichiers du serveur.
 - L'accès marche avec les logiciels qui savent envoyer un jeton, comme Claude Code. Les connecteurs de claude.ai demandent une connexion OAuth, que Millions n'a pas.
 
@@ -167,15 +197,13 @@ L'assistant est prié de lire `bilan` au début de chaque discussion. Il ne rega
 
 ## Être prévenu avant les autres
 
-Toutes les 30 secondes, la console vérifie les services, le disque, la mémoire et les requêtes bloquées ; toutes les 10 minutes, les accès et les index. Elle prévient quand un problème apparaît et quand il est réglé, une seule fois chacun. Dans `.env` :
+Toutes les 30 secondes, la console vérifie les services, le disque, la mémoire et les requêtes bloquées ; toutes les 10 minutes, les accès et les index. Elle prévient quand un problème apparaît et quand il est réglé, une seule fois chacun. Avec `millions reglages` :
 
 | Ligne | Effet |
 |---|---|
 | `MILLIONS_ALERTE_URL` | Adresse d'un webhook Discord ou Slack, ou d'un sujet [ntfy](https://ntfy.sh) pour le téléphone |
 | `MILLIONS_BATTEMENT_URL` | Adresse appelée à chaque passage, par exemple chez healthchecks.io. Si le serveur entier meurt, c'est ce service qui vous prévient |
 | `MILLIONS_SAUVEGARDE_HEURES` | Heures entre deux sauvegardes, 1 par défaut. On garde les 24 dernières, puis une par jour pendant 7 jours |
-
-Puis `sh run.sh recreate console sauvegarde`.
 
 ## Modèles prêts
 
@@ -220,7 +248,7 @@ Mesuré sur le banc du projet, avec 4 processeurs réservés aux vrais logiciels
 ### Paiements avec Stripe
 
 1. Dans Stripe, créez vos prix, puis un webhook vers `https://api.exemple.fr/millions/v1/stripe` avec les événements `checkout.session.*`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.funds_*` et `customer.subscription.*`.
-2. Dans `.env`, puis `sh run.sh recreate guichet` :
+2. Avec `millions reglages` :
 
 | Ligne | Valeur |
 |---|---|
@@ -229,7 +257,7 @@ Mesuré sur le banc du projet, avec 4 processeurs réservés aux vrais logiciels
 | `MILLIONS_PAIEMENT_PRIX` | Vos prix et leur formule : `price_123:pro,price_456:equipe` |
 | `MILLIONS_PAIEMENT_RETOUR` | La page où revenir : `https://www.exemple.fr/compte` |
 
-3. Dans votre site, `POST /millions/v1/payer` avec `{ "prix": "price_123" }` rend l'adresse de la page de paiement, et `POST /millions/v1/gerer` celle où changer de carte ou arrêter.
+3. Dans votre site, `POST /millions/v1/payer` avec `{ "prix": "price_123" }` rend l'adresse de la page de paiement, et `POST /millions/v1/gerer` celle où changer de carte ou arrêter. Les deux demandent l'en-tête `authorization` de la personne connectée, comme pour les messages.
 
 Les cartes ne passent jamais par votre serveur : la page est celle de Stripe. Reçus, échecs, remboursements et litiges vont dans `paiements`, en centimes, une seule fois chacun, même si Stripe répète ou envoie dans le désordre. Toutes les heures et au démarrage, le guichet demande à Stripe ce qu'il aurait manqué. Ce n'est pas une comptabilité : factures et TVA restent chez Stripe.
 
@@ -243,13 +271,16 @@ node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/mod
 
 ## Tous les jours
 
-| Besoin | Commande, depuis `/opt/millions` |
+| Besoin | Commande |
 |---|---|
-| Redémarrer un service | `sh run.sh restart auth` |
-| Lire ce qu'il dit | `sh run.sh logs auth` |
-| Revenir à une sauvegarde | `sh millions/outils/restaurer.sh sauvegardes/<fichier>` |
-| Mettre à jour la console | `sudo sh outils/mettre-a-jour.sh`, depuis ce dépôt |
-| Mettre à jour Supabase | `sh update.sh`, le script officiel, après une sauvegarde |
+| Savoir si tout va bien | `millions` |
+| Lire ce que dit un service, le redémarrer | `millions journaux auth`, `millions redemarrer auth` |
+| Changer un réglage | `millions reglages` |
+| Revenir à une sauvegarde | `millions sauvegardes`, puis `millions restaurer FICHIER`. Tout ou rien, et l'état du moment est gardé d'abord |
+| Mettre à jour Millions | `git pull`, puis `sudo sh installer.sh`. Si la nouvelle version ne démarre pas, l'ancienne revient toute seule |
+| Mettre à jour les logiciels de Supabase | `millions mettre-a-jour supabase` |
+| Repartir sur un serveur neuf | `sudo sh installer.sh --reprendre DOSSIER`, avec le dossier `millions/` de la copie externe |
+| Tout le reste | `millions aide` |
 
 ## Ce que Millions ne fait pas
 
@@ -257,11 +288,11 @@ node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/mod
 - Tenir debout si le serveur tombe : il n'y en a qu'un.
 - Plusieurs projets : une installation, un projet.
 - Encaisser sans Stripe : c'est lui qui prend l'argent, avec sa commission. Pour un autre service, votre serveur appelle `noter_paiement`.
-- Les sauvegardes contiennent la base. Les fichiers envoyés partent avec `copie-externe.sh`.
+- Les sauvegardes contiennent la base. Les fichiers envoyés par vos visiteurs ne sont gardés en double que par la copie externe.
 
 ## Essais
 
-`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure, ouvre Studio et transfère une autre base.
+`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure, ouvre Studio, transfère une autre base, puis rejoue une mise à jour ratée, une mise à jour réussie, une copie externe et une reprise sur une machine vidée.
 
 ## Licence
 

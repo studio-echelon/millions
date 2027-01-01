@@ -86,8 +86,9 @@ function va() {
 /** Redessine une zone sans faire perdre sa place à qui s'y promène au clavier. */
 const FOYERS = 'a,button,input,select,textarea,summary,[tabindex]';
 function garde(zone, f) {
-  const a = document.activeElement; const i = a && zone.contains(a) ? [...zone.querySelectorAll(FOYERS)].indexOf(a) : -1; f();
-  if (i >= 0 && !zone.contains(document.activeElement)) { const b = zone.querySelectorAll(FOYERS)[i]; if (b?.tagName === a.tagName) b.focus({ preventScroll: true }); }
+  const a = document.activeElement; const pareils = () => [...zone.querySelectorAll(FOYERS)].filter((x) => x.tagName === a.tagName && x.className === a.className); const dit = (x) => x.getAttribute('aria-label') || x.closest('[data-cle]')?.dataset.cle || x.textContent;
+  const i = a && zone.contains(a) ? pareils().indexOf(a) : -1; f();
+  if (i >= 0 && !zone.contains(document.activeElement)) { const l = pareils(); (l.find((x) => dit(x) === dit(a)) || l[i])?.focus({ preventScroll: true }); }
 }
 /** Quelqu'un est en train de sélectionner du texte ici : on ne lui retire pas sous la main. */
 const lit = () => { const s = getSelection(); return !!s && !s.isCollapsed && !!$('main')?.contains(s.anchorNode); };
@@ -163,6 +164,7 @@ async function vue(pose, _, ici) {
     const surGo = (x) => `${poids(x.utilise)[0]} sur ${poidsT(x.total)}`;
     const g = (v, unite, nom) => h('div', null, h('div', { class: 'chiffre' }, v, unite && h('small', null, unite)), h('span', null, nom));
     const barre = h('i'); glisse(barre, 'Coût', Math.min(1, e.cout / e.budget));
+    const foyer = document.activeElement;
     pose(h('div', { class: 'vue' },
       h('section', { class: 'scene' }, h('div', null, h('p', { class: 'hote' }, location.hostname), h('h1', { class: 'phrase' }, bel(phrase)), h('p', { class: 'sous' }, sous),
         h('div', { class: 'services' }, e.services.map((s) => h('span', { class: `service${s.ok ? '' : ' dort'}` }, ic(SERVICES[s.cle]), s.nom, !s.ok && ' en panne')))), taille(Object.fromEntries(e.services.map((s) => [s.cle, s.ok])))),
@@ -171,6 +173,7 @@ async function vue(pose, _, ici) {
       h('section', { class: 'bloc cout' }, h('h2', null, 'Coût du mois'), e.cout ? [h('div', { class: 'chiffre' }, n1('prix', Number(ent)), h('sup', null, `,${dec} €`)), h('div', { class: 'jauge' }, barre), h('p', null, `sur ${nb(e.budget, 2)} € de budget`)] : h('p', null, 'Sur le serveur : millions regler MILLIONS_COUT_MENSUEL 17.64')),
       h('section', { class: 'bloc charge' }, h('h2', null, 'Charge du serveur'), m('Mémoire', e.memoire.utilise / e.memoire.total, surGo(e.memoire)), m('Processeur', e.processeur.part, `${nb(e.processeur.part * 100)} % de ${e.processeur.coeurs} cœurs`), e.disque && m('Disque', e.disque.utilise / e.disque.total, surGo(e.disque))),
       h('section', { class: 'bloc sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), bt('Sauvegarder', 'archive', sauver)))));
+    if (foyer?.isConnected && foyer !== document.activeElement && courbe24.noeud.contains(foyer)) foyer.focus({ preventScroll: true }); // la courbe est la même d'un dessin à l'autre
     avant = v2;
   };
   if (dernier) await dessine(dernier); mesure(); await dessine(); if (!ici()) return; let rates = 0; let bonne = Date.now();
