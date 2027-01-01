@@ -8,13 +8,15 @@ Millions est un Supabase complet installé ici : base PostgreSQL, comptes, API, 
 
 | Dans /opt/millions | Ce que c'est | On y touche ? |
 |---|---|---|
-| `supabase/.env` | Tous les réglages et toutes les clés | Avec `millions reglages` ou `millions regler NOM VALEUR` |
+| `supabase/.env` | Tous les réglages et toutes les clés | Dans la console, page Réglages, ou avec `millions reglages` et `millions regler NOM VALEUR` |
 | `supabase/` | Les fichiers officiels de Supabase | Non, leur script de mise à jour s'en charge |
 | `supabase/volumes/db/data` | La base elle-même | **Jamais** |
 | `supabase/volumes/storage` | Les fichiers envoyés par les visiteurs | Jamais à la main |
-| `supabase/volumes/functions` | Les Edge Functions, un dossier chacune | Oui, puis `millions redemarrer functions` |
+| `supabase/volumes/functions` | Les Edge Functions, un dossier chacune | Avec l'outil MCP `poser_fonction`, qui vérifie qu'elle démarre. À la main : puis `millions appliquer` et `millions redemarrer functions`. `main/` aiguille les autres : n'y touche pas |
 | `sites/` | Un fichier par site web | Oui, puis `millions sites` |
 | `www/` | Les pages de ces sites, un dossier chacun | Oui |
+| `reglages/` | La base, réglée pour la taille du serveur (`base.conf`), et les réglages de l'humain (`perso.conf`) | `perso.conf` seulement, puis `millions redemarrer db` |
+| `demandes/`, `reponses/` | Ce que la console demande au serveur, exécuté par `code/outils/ouvrier.sh` | Non |
 | `sauvegardes/` | La base, toutes les heures : 24 dernières, puis une par jour pendant 7 jours | Ne rien effacer |
 | `journaux/` | Ce qu'ont dit la copie externe et la dernière restauration | Lire |
 | `code/` | Le code de Millions | Non, remplacé à chaque mise à jour |
@@ -35,8 +37,12 @@ Les services : `db` la base, `auth` les comptes, `rest` l'API, `realtime` le tem
 
 | Ce qu'on voit | Quoi faire |
 |---|---|
+| La page Réglages de la console ne répond pas | `systemctl status millions-ouvrier.path`, puis `journalctl -u millions-ouvrier -n 50` |
 | Un service en panne | `millions journaux SERVICE`, puis `millions redemarrer SERVICE` |
 | Rien ne répond de l'extérieur | `millions journaux caddy` : nom de domaine qui ne mène plus ici, ou certificat refusé |
+| Le serveur a été agrandi ou réduit | `millions taille`. La base redémarre : quelques secondes d'attente pour les visiteurs |
+| Tout le monde est freiné à la connexion, et Cloudflare est devant | `millions relais cloudflare` |
+| `reglages/facade.conf` existe | Un autre serveur web tient les ports 80 et 443 et envoie ici les noms de Millions. Il fait tourner d'autres sites : ne l'arrête pas, et vérifie avec `nginx -t` avant de le recharger. Ce qu'il doit envoyer est dans ce fichier |
 | Disque presque plein | `du -xh --max-depth=2 /opt/millions \| sort -h \| tail`, puis en parler. Ne rien effacer de soi-même |
 | Données abîmées ou effacées | `millions sauvegardes`, choisir avec l'humain, `millions restaurer FICHIER`. C'est tout ou rien, et l'état actuel est gardé d'abord |
 | « SSH accepte encore les mots de passe » | Seulement si l'humain entre déjà avec une clé, et avec son accord : `echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/00-millions.conf && sshd -t && systemctl reload ssh`. Garder la session ouverte et vérifier une nouvelle connexion avant de la fermer |

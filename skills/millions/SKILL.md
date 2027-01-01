@@ -32,7 +32,7 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 SERVEUR 'id -u; . /etc/os-release; ech
 ```
 
 - SSH refusé : l'utilisateur doit ajouter sa clé lui-même, car tu ne tapes pas de mot de passe. Sur Mac et Linux : `ssh-copy-id SERVEUR`. Sous Windows, dans PowerShell : `type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh SERVEUR "mkdir -p .ssh; cat >> .ssh/authorized_keys"`. Pas encore de clé : `ssh-keygen -t ed25519` d'abord.
-- Il faut Ubuntu ou Debian, 4 Go de mémoire (8 conseillés), 40 Go de disque, les ports 80 et 443 libres. S'ils sont pris, le serveur héberge déjà quelque chose : arrête-toi et explique.
+- Il faut Ubuntu ou Debian, 4 Go de mémoire (8 conseillés), 40 Go de disque. Si les ports 80 et 443 sont pris, le serveur héberge déjà quelque chose : voir « À côté d'un site » plus bas avant d'installer.
 - `/opt/millions` existe déjà : c'est une mise à jour, pas une installation.
 - `id -u` ne répond pas 0 (compte `ubuntu`, par exemple) : vérifie `ssh SERVEUR 'sudo -n true && echo ok'`. Les commandes ci-dessous passent par `sudo` et marchent alors pour les deux. S'il demande un mot de passe, l'utilisateur lance lui-même la commande d'installation dans son terminal.
 
@@ -48,6 +48,16 @@ ssh SERVEUR 'sudo sh -c "cd /root/millions-envoi && nohup sh installer.sh --disc
 `/root/millions-envoi` ne contient que cette copie du code, on peut le remplacer. Sans coût connu, retire `--cout COUT`.
 
 L'installation prend plusieurs minutes et continue même si ta connexion coupe. Regarde de temps en temps `ssh SERVEUR 'sudo tail -n 5 /root/millions-installation.log'`, jusqu'à « C'est prêt » ou « Erreur ». Après une erreur, règle ce qu'elle dit et relance la même commande : elle reprend où elle en était.
+
+#### À côté d'un site
+
+Le site en place passe avant tout : ne l'arrête pas, ne change pas ses fichiers sans accord.
+
+1. Regarde ce qui tient les ports : `ssh SERVEUR 'sudo ss -ltnp | grep -E ":(80|443) "; docker ps --format "{{.Names}} {{.Ports}}" 2>/dev/null'`. Il faut 3,5 Go de mémoire libre.
+2. Demande si une sauvegarde du serveur existe. Sinon, propose d'en faire une chez l'hébergeur d'abord.
+3. Ajoute `--a-cote` à la commande d'installation. Si `api.`, `console.` ou `studio.DOMAINE` servent déjà, prends `--domaine data.DOMAINE`.
+4. L'installation finit en donnant la dernière étape : envoyer ces noms vers Millions. Pour nginx, le fichier est prêt dans `/opt/millions/reglages/facade.conf`. Montre à l'utilisateur ce que tu vas ajouter, attends son accord, puis ajoute un fichier à part, jamais dans ceux de son site, et vérifie avec `nginx -t` avant de recharger. HTTPS : `certbot --nginx`, avec la commande affichée.
+5. Vérifie que son site répond toujours comme avant.
 
 ### 4. Contrôler
 
@@ -67,7 +77,7 @@ Le jeton passe du serveur à Claude sans s'afficher :
 claude mcp add --scope user --transport http millions https://console.DOMAINE/mcp --header "Authorization: Bearer $(ssh SERVEUR 'sudo millions jeton')"
 ```
 
-Les outils apparaissent à la prochaine session de Claude Code. L'accès lit les tables et la liste des comptes, jamais un mot de passe ni un jeton, et ne modifie rien. Au début de chaque discussion sur ce serveur, appelle `bilan` et dis d'abord ce qui est urgent, avec le remède ; avant d'écrire du code ou du SQL, appelle `plan_de_la_base`.
+Les outils apparaissent à la prochaine session de Claude Code. L'accès lit les tables et la liste des comptes, jamais un mot de passe ni un jeton, et ne modifie rien au départ. Propose à l'utilisateur de te laisser faire le travail : console, page **Réglages**, « Il fait tout ». Tu crées alors les tables, mets les fonctions en ligne et règles le serveur avec les outils MCP, sans SSH. Au début de chaque discussion sur ce serveur, appelle `bilan` et dis d'abord ce qui est urgent, avec le remède ; avant d'écrire du code ou du SQL, appelle `plan_de_la_base`.
 
 ### 6. Donner la main
 
@@ -79,10 +89,16 @@ ssh -t SERVEUR sudo millions mot-de-passe
 
 Elle donne aussi les accès à Studio, le tableau de bord de Supabase, sur `https://studio.DOMAINE`. Elle refuse de répondre à un programme : ne la lance pas toi-même.
 
-Dis aussi ce qui reste, que la personne règle elle-même avec `ssh -t SERVEUR sudo millions reglages` :
-- les courriels (lignes `SMTP_`), sinon ni confirmation d'inscription ni mot de passe oublié ;
-- les alertes hors de la console (`MILLIONS_ALERTE_URL` : webhook Discord, Slack ou ntfy) ;
-- la copie des sauvegardes ailleurs : `millions copie utilisateur@serveur 23`. Sans elle, perdre le serveur, c'est tout perdre.
+Dis aussi ce qui reste. Dans la console, page **Réglages**, la personne met elle-même :
+- les courriels, sinon ni confirmation d'inscription ni mot de passe oublié ;
+- les alertes (webhook Discord, Slack ou ntfy) ;
+- la connexion avec Google, GitHub et les autres, si ses sites s'en servent.
+
+Et sur le serveur, la copie des sauvegardes ailleurs : `millions copie utilisateur@serveur 23`. Sans elle, perdre le serveur, c'est tout perdre.
+
+## Relier un site
+
+`brancher_un_site` donne l'adresse, la clé publique et le code. Dans le projet du site, cherche `createClient` et `supabase.co`, change l'adresse et la clé dans ses variables, enregistre les types de `types_typescript`, puis vérifie une lecture et une inscription. Avec « Il fait tout », fais ce qui manque toi-même : `modeles_prets` d'abord, sinon `essayer_sql` puis `appliquer_migration`, et chaque table a sa protection par ligne et ses règles. Règle aussi `SITE_URL` et `ADDITIONAL_REDIRECT_URLS` avec `changer_reglages`.
 
 ## Garder Supabase et Millions en doublon
 
@@ -101,7 +117,7 @@ Le transfert se lance dans la console, page **Transfert**, parce qu'il demande l
 
 Suis l'avancement avec l'outil MCP `etat_du_transfert`, puis lis le bilan avec lui : toute table avec des lignes absentes ou une note mérite une explication.
 
-Ne suivent pas, à refaire ensemble : les Edge Functions (dans `/opt/millions/supabase/volumes/functions`, puis `millions redemarrer functions`), la connexion par Google, GitHub, etc., les tâches planifiées, les secrets du Vault, et les fonctions ou règles modifiées après un premier transfert.
+Ne suivent pas, à refaire ensemble : les Edge Functions (reprends leur code dans le projet du site et mets-les en ligne avec `poser_fonction` ; leurs clés, la personne les ajoute page Réglages), la connexion par Google, GitHub, etc. (page Réglages), les tâches planifiées, les secrets du Vault, et les fonctions ou règles modifiées après un premier transfert.
 
 Bascule d'un site, quand le bilan est bon : change l'adresse et la clé publique (page Branchement), teste une inscription, une lecture, une écriture et un fichier, puis passe au site suivant. Les personnes connectées devront se reconnecter une fois. Conseille de garder l'ancien projet Supabase quelques semaines.
 

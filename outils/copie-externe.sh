@@ -49,7 +49,7 @@ docker compose exec -T db cat /etc/postgresql-custom/pgsodium_root.key >coffre.c
 docker compose exec -T db pg_dumpall -U supabase_admin --roles-only >roles.sql 2>/dev/null </dev/null || rm -f roles.sql
 getfattr -R -h -d -m '^user\.' volumes/storage >fichiers.attributs 2>/dev/null || true
 cd "$R"
-set -- supabase/.env supabase/.supabase-version supabase/volumes/storage supabase/volumes/functions sites www
+set -- supabase/.env supabase/.supabase-version supabase/volumes/storage supabase/volumes/functions sites www reglages
 for f in coffre.cle roles.sql fichiers.attributs; do [ ! -s "supabase/$f" ] || set -- "$@" "supabase/$f"; done
 envoie -R "$@"
 rm -f supabase/coffre.cle supabase/roles.sql supabase/fichiers.attributs

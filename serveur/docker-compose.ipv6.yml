@@ -1,0 +1,13 @@
+# Posé par installer.sh quand le serveur a une adresse IPv6.
+# Sans ça, Docker fait passer les visiteurs en IPv6 par un relais (docker-proxy) : ils ont tous la même adresse,
+# donc un seul frein pour tous, et ce relais s'arrête pour de bon quand il est trop chargé.
+# Seul Caddy a une adresse IPv6, sur un réseau à lui : l'API et les fichiers n'écoutent qu'en IPv4, et seraient injoignables.
+# Le nom du réseau compte : Docker fait entrer les visiteurs par le premier dans l'alphabet.
+services:
+  caddy:
+    networks:
+      acces: {}
+      default: {}
+networks:
+  acces:
+    enable_ipv6: true

@@ -1,0 +1,46 @@
+SITE_URL	texte	https?://[A-Za-z0-9._~:/?#@!&()*+,;=%-]+	site	Adresse de votre site	Où reviennent les gens après un courriel de confirmation ou une connexion
+ADDITIONAL_REDIRECT_URLS	texte	(https?://[A-Za-z0-9._~:/?@!&*+,;=%-]+)?	site	Autres adresses permises	Séparées par des virgules. Une étoile remplace un morceau : https://*.exemple.fr/**
+DISABLE_SIGNUP	choix	true|false	site	Fermer les inscriptions	Seuls les comptes déjà créés entrent
+ENABLE_EMAIL_AUTOCONFIRM	choix	true|false	site	Entrer sans confirmer son courriel	Pratique sans courriels réglés, mais n’importe qui peut donner une fausse adresse
+ENABLE_ANONYMOUS_USERS	choix	true|false	site	Visiteurs sans compte	Ils reçoivent un compte vide qu’ils peuvent compléter plus tard
+MILLIONS_MDP_MIN	texte	([6-9]|[1-5][0-9]|6[0-4])	site	Longueur minimum des mots de passe	6 d’origine, 8 conseillés
+JWT_EXPIRY	texte	[1-9][0-9]{2,5}	site	Durée d’une connexion, en secondes	Renouvelée toute seule tant que la personne est là. 3600 d’origine
+GOOGLE_ENABLED	choix	true|false	connexion	Google	Connexion avec Google
+GOOGLE_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Google, identifiant	Client ID, donné par Google
+GOOGLE_SECRET	secret	[^'\\]{0,3000}	connexion	Google, secret	Client secret, donné par Google
+GITHUB_ENABLED	choix	true|false	connexion	GitHub	Connexion avec GitHub
+GITHUB_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	GitHub, identifiant	Client ID, donné par GitHub
+GITHUB_SECRET	secret	[^'\\]{0,3000}	connexion	GitHub, secret	Client secret, donné par GitHub
+DISCORD_ENABLED	choix	true|false	connexion	Discord	Connexion avec Discord
+DISCORD_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Discord, identifiant	Client ID, donné par Discord
+DISCORD_SECRET	secret	[^'\\]{0,3000}	connexion	Discord, secret	Client secret, donné par Discord
+APPLE_ENABLED	choix	true|false	connexion	Apple	Connexion avec Apple
+APPLE_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Apple, identifiant	Client ID, donné par Apple
+APPLE_SECRET	secret	[^'\\]{0,3000}	connexion	Apple, secret	Client secret, donné par Apple
+FACEBOOK_ENABLED	choix	true|false	connexion	Facebook	Connexion avec Facebook
+FACEBOOK_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Facebook, identifiant	Client ID, donné par Facebook
+FACEBOOK_SECRET	secret	[^'\\]{0,3000}	connexion	Facebook, secret	Client secret, donné par Facebook
+AZURE_ENABLED	choix	true|false	connexion	Microsoft	Connexion avec Microsoft
+AZURE_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Microsoft, identifiant	Client ID, donné par Microsoft
+AZURE_SECRET	secret	[^'\\]{0,3000}	connexion	Microsoft, secret	Client secret, donné par Microsoft
+TWITCH_ENABLED	choix	true|false	connexion	Twitch	Connexion avec Twitch
+TWITCH_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Twitch, identifiant	Client ID, donné par Twitch
+TWITCH_SECRET	secret	[^'\\]{0,3000}	connexion	Twitch, secret	Client secret, donné par Twitch
+SMTP_HOST	texte	[A-Za-z0-9.-]{3,200}	courriels	Serveur d’envoi	Par exemple smtp.resend.com ou smtp-relay.brevo.com
+SMTP_PORT	texte	25|465|587|2465|2500|2525|2587	courriels	Port	587 le plus souvent, 465 sinon
+SMTP_USER	texte	[A-Za-z0-9._%+@=-]{1,200}	courriels	Identifiant	
+SMTP_PASS	secret	[^'\\]{1,500}	courriels	Mot de passe ou clé	
+SMTP_ADMIN_EMAIL	texte	[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+	courriels	Adresse qui envoie	Elle doit être acceptée par votre service d’envoi
+SMTP_SENDER_NAME	texte	[^'"\\$]{1,80}	courriels	Nom affiché	Sans guillemets ni apostrophe droite
+MILLIONS_COURRIELS_PAR_HEURE	texte	[1-9][0-9]{0,5}	courriels	Courriels par heure, au plus	30 d’origine : à monter quand le site grandit
+MILLIONS_ALERTE_URL	secret	(https?://[A-Za-z0-9._~:/?#@!&()*+,;=%-]+)?	alertes	Où prévenir	Webhook Discord ou Slack, ou sujet ntfy pour le téléphone
+MILLIONS_BATTEMENT_URL	secret	(https?://[A-Za-z0-9._~:/?#@!&()*+,;=%-]+)?	alertes	Signe de vie	Adresse appelée à chaque passage, chez healthchecks.io par exemple. Si le serveur meurt, c’est lui qui prévient
+STRIPE_CLE_SECRETE	secret	((sk|rk)_(live|test)_[A-Za-z0-9]+)?	paiements	Clé Stripe limitée	Voir le README pour les droits à cocher
+STRIPE_SECRET_WEBHOOK	secret	(whsec_[A-Za-z0-9+/=]+)?	paiements	Secret du webhook	
+MILLIONS_PAIEMENT_PRIX	texte	(price_[A-Za-z0-9]+:[a-z0-9_-]+(,price_[A-Za-z0-9]+:[a-z0-9_-]+)*)?	paiements	Prix et formules	price_123:pro,price_456:equipe
+MILLIONS_PAIEMENT_RETOUR	texte	(https?://[A-Za-z0-9._~:/?#@!&()*+,;=%-]+)?	paiements	Page où revenir	Après un paiement
+MILLIONS_FICHIER_MAX	texte	[1-9][0-9]{5,10}	serveur	Plus gros fichier accepté, en octets	209715200, soit 200 Mo, d’origine
+MILLIONS_SAUVEGARDE_HEURES	texte	[1-9]|1[0-9]|2[0-4]	serveur	Heures entre deux sauvegardes	1 d’origine
+MILLIONS_COUT_MENSUEL	texte	[0-9]+([.][0-9]+)?	serveur	Prix du serveur par mois, en euros	Seulement pour l’afficher
+FUNCTIONS_VERIFY_JWT	choix	true|false	serveur	Fonctions réservées aux gens connectés	Sinon, chaque fonction décide elle-même
+MILLIONS_MCP_ECRITURE	reserve	0|1	claude	Claude peut tout faire	Changer la base, mettre des fonctions en ligne, régler le serveur. Sinon il ne fait que lire

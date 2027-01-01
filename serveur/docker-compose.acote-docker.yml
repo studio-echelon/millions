@@ -1,0 +1,8 @@
+# Avec --a-cote, quand l'autre serveur web tourne lui-même dans Docker : il joint Millions par son propre réseau, à http://millions-caddy
+services:
+  caddy:
+    networks: [default, facade]
+networks:
+  facade:
+    external: true
+    name: ${MILLIONS_RESEAU}

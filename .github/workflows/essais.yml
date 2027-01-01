@@ -38,13 +38,13 @@ jobs:
       - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
       - name: "Port déjà pris : l'installation s'arrête et dit par qui"
         run: |
-          sudo python3 -m http.server 443 >/dev/null 2>&1 &
-          sleep 2
+          sudo python3 -m http.server 80 --bind 127.0.0.1 >/dev/null 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1 && break; sleep 1; done
           sudo sh installer.sh --local 2>&1 | tee refus.txt || true
-          sudo pkill -f 'http.serve[r] 443'
+          sudo pkill -f 'http.serve[r] 80'
           grep -q 'par : python3' refus.txt && [ ! -e /opt/millions ]
       - name: Installation
-        run: sudo sh installer.sh --local
+        run: sudo sh installer.sh --local --discret
       - name: Compte, API, fichiers, sauvegarde, restauration, transfert
         run: sudo "$(command -v node)" essais/complet.mjs
       - name: Mise à jour, copie ailleurs, serveur perdu
@@ -65,8 +65,11 @@ jobs:
       - name: Faire de la place sur la machine d'essai
         run: sudo sh -c 'nohup rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc >/dev/null 2>&1 &'
       - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
+      - run: sudo sh essais/ipv6.sh adresse
       - name: Installation
-        run: sudo sh installer.sh --local
+        run: sudo sh installer.sh --local --discret
+      - name: Un visiteur en IPv6
+        run: sudo sh essais/ipv6.sh verifier
       - name: Entrer de force
         run: sudo "$(command -v node)" essais/attaque.mjs
       - name: Casser
@@ -74,3 +77,68 @@ jobs:
         run: sudo "$(command -v node)" essais/casse.mjs
       - if: failure()
         run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 60; df -h /; tail -n 40 /opt/millions/journaux/*.log"
+  gros-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Installation
+        run: |
+          # Par l'adresse du pont Docker, comme un visiteur du dehors. Par 127.0.0.1, tout passerait par le relais docker-proxy, qui lâche avant Millions.
+          A=$(ip -4 -o addr show docker0 | awk '{ print $4 }' | cut -d / -f 1)
+          echo "$A api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
+          sudo sh installer.sh --local --discret
+          sudo sed -i "s/^MILLIONS_ECOUTE=.*/MILLIONS_ECOUTE=$A:/" /opt/millions/supabase/.env
+          sudo millions appliquer >/dev/null 2>&1
+      - name: Des milliers de visiteurs et de connectés
+        run: sudo EXIGE="$EXIGE" GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" sh -c "ulimit -n 200000; '$(command -v node)' essais/gros.mjs 1000,3000,6000"
+        env:
+          EXIGE: 3000,2000
+      - if: failure()
+        run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 40"
+  depuis-la-version-publiee:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: v0.2.0, path: ancien }
+      - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
+      - run: sudo sh essais/ipv6.sh adresse # le réseau est refait pendant la mise à jour
+      - name: De la 0.2.0 à cette version, sans rien perdre
+        run: sudo sh essais/depuis.sh ancien "$GITHUB_WORKSPACE"
+      - if: failure()
+        run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 40"
+  tout-par-mcp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Ce que la console peut demander au serveur
+        run: sudo sh essais/ouvrier.sh
+      - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
+      - name: Installation
+        run: sudo sh installer.sh --local --discret
+      - name: Table, règles, fonction, réglages
+        run: sudo "$(command -v node)" essais/mcp-complet.mjs
+      - if: failure()
+        run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 40; systemctl status millions-ouvrier.path --no-pager; journalctl -u millions-ouvrier --no-pager | tail -40; cat /opt/millions/journaux/reglages.log"
+  a-cote-d-un-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        facade: [machine, docker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Millions à côté d'un site qui tourne déjà
+        run: sudo env "PATH=$PATH" sh essais/acote.sh ${{ matrix.facade }}
+      - if: failure()
+        run: sudo sh -c "tail -n 40 /opt/site-avant/installation; cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 40"

@@ -14,6 +14,9 @@ import { creerDoublon } from './doublon.mjs';
 import { creerCommandes } from './commandes.mjs';
 import { creerActivite } from './activite.mjs';
 import { creerVeille } from './veille.mjs';
+import { parLaPorte } from './porte.mjs';
+import { creerAtelier } from './atelier.mjs';
+import { creerMigrations } from './migrations.mjs';
 
 const E = process.env;
 const ICI = path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +36,8 @@ const conf = {
   auth: E.MILLIONS_AUTH_URL || 'http://auth:9999',
   stockage: E.MILLIONS_STOCKAGE_URL || 'http://storage:5000',
   sauvegardes: E.MILLIONS_SAUVEGARDES || '/sauvegardes',
+  fonctions: E.MILLIONS_FONCTIONS_URL || 'http://functions:9000',
+  meta: E.MILLIONS_META_URL || 'http://meta:8080',
   cout: nombre(E.MILLIONS_COUT_MENSUEL, 0),
   budget: nombre(E.MILLIONS_BUDGET_MENSUEL, 30),
   mcp: E.MILLIONS_MCP_JETON || '',
@@ -167,7 +172,7 @@ async function etatSauvegarde() {
 async function etat() {
   const services = await Promise.all(SERVICES.map(async ([cle, nom, cible]) => {
     if (!cible) return { cle, nom, ok: await bassin.query('select 1').then(() => true, () => false) };
-    const [h, p] = cible.split(':'); return { cle, nom, ok: await joindre(h, Number(p)) };
+    const [h, p] = cible.split(':'); return { cle, nom, ok: await joindre(h, Number(p)) && await parLaPorte(cle) };
   }));
   const base = services[0].ok ? (await bassin.query(`select pg_database_size(current_database())::float8 taille,
     (select count(*)::int from pg_stat_activity where backend_type='client backend') connexions,
@@ -270,12 +275,12 @@ async function acces(schema, nom, ouvrir) {
   return { ok: true };
 }
 /** Lance une requête sans garder tout son résultat en mémoire : les premières lignes, et le compte des autres. */
-const parFlot = (c, demande, max) => new Promise((ok, non) => {
+const parFlot = (c, demande, max, attente = 45000) => new Promise((ok, non) => {
   const q = new pg.Query({ ...demande, rowMode: 'array' }); let de = null; let rows = []; let vues = 0; let poids = 0;
   let recu = 0; // depuis la dernière ligne
   // Une seule valeur peut peser un demi-gigaoctet : on raccroche avant que la mémoire de la console y passe.
   c.connection.stream.on('data', (x) => { recu += x.length; if (recu > 32e6) { clearTimeout(garde); c.connection.stream.destroy(); non(new Erreur(413, 'La réponse est trop lourde. Demandez moins de lignes ou de colonnes.')); } });
-  const garde = setTimeout(() => { c.connection.stream.destroy(); non(new Erreur(503, 'La base ne répond pas.')); }, 45000);
+  const garde = setTimeout(() => { c.connection.stream.destroy(); non(new Erreur(503, 'La base ne répond pas.')); }, attente);
   q.on('row', (l, r) => {
     if (r !== de) { de = r; rows = []; vues = 0; poids = 0; }
     recu = 0; vues++; if (rows.length < max && poids < 16e6) { rows.push(l); for (const v of l) poids += v?.length ?? 8; }
@@ -367,6 +372,35 @@ async function poserModele(cle) {
   try { await c.query('begin'); await c.query(m.sql); await c.query("notify pgrst, 'reload schema'"); await c.query('commit'); } catch (e) { await c.query('rollback').catch(() => {}); if (e.code === '42P07') refuse(409, 'Une table du même nom existe déjà. Rien n’a été changé.'); throw e; } finally { c.release(); }
   return { ok: true };
 }
+
+/* ---------- ce qui permet de tout faire sans ouvrir le serveur ---------- */
+/** Une fonction se lance-t-elle ? Une demande OPTIONS, que le navigateur envoie lui aussi, suffit à le savoir. */
+async function essayerFonction(nom) {
+  try {
+    const r = await fetch(`${conf.fonctions}/${nom}`, { method: 'OPTIONS', headers: { origin: 'https://essai.invalid' }, signal: AbortSignal.timeout(30000) }); const t = await r.text();
+    return /^(BOOT|WORKER)_/.test(r.headers.get('sb-error-code') || '') || /"BOOT_ERROR"/.test(t) ? { erreur: 'La fonction ne démarre pas : une faute dans le code ou un import introuvable.' } : { adresse: `${conf.adresse}/functions/v1/${nom}` };
+  } catch { return { erreur: 'La fonction ne répond pas.' }; }
+}
+async function types(schemas) {
+  const l = (schemas?.length ? schemas : ['public']).map((x) => (/^[\w-]{1,63}$/.test(x) ? x : refuse(400, 'Nom de schéma invalide.')));
+  let r; try { r = await fetch(`${conf.meta}/generators/typescript?included_schemas=${l.join(',')}`, { signal: AbortSignal.timeout(30000) }); } catch { refuse(409, 'Les types sont fabriqués par un outil de Studio, qui n’est pas installé ici (--sans-studio).'); }
+  const t = await r.text(); if (!r.ok) refuse(502, 'Les types n’ont pas pu être fabriqués.'); return t;
+}
+/** Tout ce qu'il faut pour brancher un site, sans aucun secret : la clé publique est faite pour être lue par les visiteurs. */
+const brancher = () => ({
+  adresse: conf.adresse, cle_publique: conf.clePublique, installer: 'npm install @supabase/supabase-js',
+  code: `import { createClient } from '@supabase/supabase-js'\nexport const supabase = createClient('${conf.adresse}', '${conf.clePublique}')`,
+  variables: { vite: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY'], next: ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'] },
+  si_le_site_utilise_deja_supabase: 'Changez seulement l’adresse et la clé : le reste du code ne bouge pas. Cherchez supabase.co et createClient dans le projet.',
+  a_verifier: ['Chaque table lue par le site a la protection par ligne et ses règles (bilan le dit)', 'SITE_URL et ADDITIONAL_REDIRECT_URLS contiennent l’adresse du site (lire_reglages)', 'Les courriels sont réglés avant d’ouvrir les inscriptions', 'La clé secrète ne va jamais dans une page : seulement dans une fonction ou un serveur'],
+});
+const atelier = creerAtelier({ racine: E.MILLIONS_ATELIER || '/atelier', liste: E.MILLIONS_REGLAGES || '/reglages.tsv', fonctions: E.MILLIONS_FONCTIONS || '/fonctions', sauvegardes: conf.sauvegardes, essayer: essayerFonction, refuse });
+const migrations = creerMigrations({ connexion, derniere: async () => (await listeSauvegardes())[0], sauvegarder: () => demanderSauvegarde(), parFlot, refuse });
+async function creerSeau({ nom, publique, taille_max, types: t } = {}) {
+  if (!/^[a-z0-9][a-z0-9._-]{1,62}$/.test(nom || '')) refuse(400, 'Le nom est en minuscules, sans espace : photos-de-profil');
+  await interne(conf.stockage, '/bucket', { method: 'POST', body: JSON.stringify({ id: nom, name: nom, public: publique === true, ...(taille_max && { file_size_limit: taille_max }), ...(t?.length && { allowed_mime_types: t }) }) });
+  return { ok: true, nom, public: publique === true, a_faire: 'Ajoutez les règles d’accès sur storage.objects par une migration : sans règle, seuls les fichiers d’un dossier public se lisent, et personne n’envoie.' };
+}
 const demanderSauvegarde = async () => { await fsp.writeFile(path.join(conf.sauvegardes, '.demande'), new Date().toISOString()); return { ok: true }; };
 async function mcp(req, res) {
   if (!conf.mcp) refuse(404, 'L’accès MCP est coupé.');
@@ -375,7 +409,7 @@ async function mcp(req, res) {
   if (!egal(req.headers.authorization || '', `Bearer ${conf.mcp}`)) { freine(ip); note(ip); refuse(401, 'Jeton MCP incorrect.'); }
   echecs.delete(ip);
   if (req.method !== 'POST') { res.setHeader('allow', 'POST'); refuse(405, 'Utilisez POST.'); }
-  await repondreMcp(req, res, await corps(req), { etat, bilan: veille.bilan, plan, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, doublon, commandes, ecriture: conf.mcpEcrit });
+  await repondreMcp(req, res, await corps(req), { etat, bilan: veille.bilan, plan, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, doublon, commandes, atelier, migrations, types, brancher, modeles, poserModele, creerSeau, ecriture: conf.mcpEcrit });
 }
 
 /* ---------- comptes et fichiers ---------- */
@@ -463,6 +497,15 @@ async function api(req, res, url) {
     case 'GET commandes': return { mcp: !!conf.mcp, commandes: await commandes.liste() };
     case 'POST commandes': return p[1] ? commandes.lancer(p[1], (await corps(req)).valeur) : commandes.ajouter(await corps(req));
     case 'DELETE commandes': return commandes.retirer(p[1]);
+    case 'GET reglages': return p[1] ? atelier.reponse(p[1]) : { ...await atelier.reglages(), retour: `${conf.adresse}/auth/v1/callback` };
+    case 'POST reglages': return atelier.changer(await corps(req, 50000));
+    case 'POST cles': { const d = await corps(req, 20000); return atelier.secret(String(d.nom || ''), String(d.valeur || '')); }
+    case 'DELETE cles': return atelier.secret(String(p[1] || ''), null);
+    case 'GET journaux': return p[1] ? atelier.journaux(p[1]) : { services: atelier.SERVICES };
+    case 'POST redemarrer': return atelier.redemarrer(p[1]);
+    case 'GET fonctions': return p[1] ? atelier.lireFonction(p[1]) : atelier.listeFonctions();
+    case 'DELETE fonctions': return atelier.retirerFonction(p[1]);
+    case 'GET migrations': return migrations.liste();
     case 'GET branchement': return { adresse: conf.adresse, studio: conf.studio, clePublique: conf.clePublique, mcp: !!conf.mcp, mcpEcrit: conf.mcpEcrit };
     case 'POST branchement': return p[1] === 'mcp' ? { jeton: conf.mcp } : { cleSecrete: conf.cleSecrete };
     default: return refuse(404, 'Page inconnue.');

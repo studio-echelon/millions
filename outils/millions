@@ -20,6 +20,9 @@ millions copie                 la lance maintenant
 millions reglages              ouvre les réglages, puis les applique
 millions regler NOM VALEUR     change un réglage et l'applique
 millions appliquer             applique les réglages changés à la main
+millions taille                règle tout pour ce serveur, après l'avoir agrandi
+millions relais cloudflare     Cloudflare est devant ce serveur (« aucun » pour l'enlever)
+millions claude                ce que Claude a le droit de faire ici (« claude tout » ou « claude lecture »)
 millions sites                 vérifie et met en ligne le dossier sites/
 millions mot-de-passe          les accès à la console et à Studio
 
@@ -51,11 +54,20 @@ etat() {
 	c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$C/sante") || true
 	if [ "$c" = 200 ]; then echo "Console : $C"; else souci "la console ne répond pas à $C (réponse $c)"; fi
 	c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -H "apikey: $(valeur SUPABASE_PUBLISHABLE_KEY)" "$A/auth/v1/health") || true
-	if [ "$c" = 200 ]; then echo "API : $A"; else souci "l'API ne répond pas à $A (réponse $c)"; fi
+	if [ "$c" = 200 ]; then
+		echo "API : $A"
+		# En marche ne suffit pas : vos sites l'atteignent-ils ?
+		for s in rest:/rest/v1/millions_sonde storage:/storage/v1/status functions:/functions/v1/; do
+			c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -H "apikey: $(valeur SUPABASE_PUBLISHABLE_KEY)" "$A${s#*:}") || true
+			case "$c" in 2?? | 4??) ;; *) souci "vos sites n'atteignent pas ${s%%:*} (réponse $c). Lire : millions journaux ${s%%:*}" ;; esac
+		done
+	else souci "l'API ne répond pas à $A (réponse $c)"; fi
+	[ -z "$SOUCIS" ] || [ ! -f "$R/reglages/facade.conf" ] || souci "si c'est l'adresse qui ne répond pas : l'autre serveur web de cette machine doit envoyer vers Millions, voir $R/reglages/facade.conf"
 	d=$(df -P "$R" | awk 'NR == 2 { print int($5) }')
 	echo "Disque : $d % pris, $(df -Ph "$R" | awk 'NR == 2 { print $4 }') libres"
 	[ "$d" -lt 85 ] || souci "le disque est presque plein"
 	echo "Mémoire : $(free -m | awk 'NR == 2 { printf "%d Mo sur %d", $3, $2 }')"
+	if [ "$(valeur MILLIONS_TAILLE)" != fixe ] && change_de_taille; then souci "le serveur a changé de taille, Millions est encore réglé pour l'ancienne : millions taille"; fi
 	d=$(ls -1t "$R"/sauvegardes/base-*.dump 2>/dev/null | head -n 1)
 	if [ -n "$d" ]; then
 		t=$(stat -c %Y "$d")
@@ -73,6 +85,7 @@ etat() {
 	else echo "Copie ailleurs : pas encore branchée (millions copie)"; fi
 	[ "$(valeur SMTP_HOST)" != supabase-mail ] || echo "Courriels : pas encore réglés, aucune inscription ne se confirme (millions reglages, lignes SMTP_)"
 	echo "Version : Millions $(cat "$R/code/VERSION"), Supabase $(sed -n 's/^ref=self-hosted\///p' .supabase-version)"
+	[ ! -d /run/systemd/system ] || systemctl is-active -q millions-ouvrier.path || souci "la console ne peut plus rien régler : systemctl enable --now millions-ouvrier.path"
 	# Le serveur autour de Millions : des conseils, pas des pannes.
 	! sshd -T 2>/dev/null | grep -qi '^passwordauthentication yes' || echo "Conseil : SSH accepte encore les mots de passe, des robots les essaient jour et nuit. Remède dans $R/CLAUDE.md"
 	apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q '"1"' || echo "Conseil : les mises à jour de sécurité du système ne se font pas seules. Remède dans $R/CLAUDE.md"
@@ -82,7 +95,27 @@ etat() {
 	fi
 	echo "Tout va bien."
 }
-appliquer() { docker compose up -d --wait --wait-timeout 600 --remove-orphans; }
+change_de_taille() { # un autre nombre de cœurs, ou plus de 10 % de mémoire d'écart
+	sed -n 's/^# taille //p' "$R/reglages/base.conf" 2>/dev/null | { read -r c0 m0 && sh "$R/code/outils/taille.sh" --ici | { read -r c1 m1 && { [ "$c0" != "$c1" ] || [ $((m1 * 10)) -lt $((m0 * 9)) ] || [ $((m1 * 10)) -gt $((m0 * 11)) ]; }; }; }
+}
+taille() {
+	[ "$(valeur MILLIONS_TAILLE)" != fixe ] || stop "la taille est fixée à la main (MILLIONS_TAILLE=fixe). Pour la rendre automatique : millions regler MILLIONS_TAILLE auto"
+	avant=$(cat "$R/reglages/base.conf" 2>/dev/null || true)
+	lignes=$(PART=$(valeur MILLIONS_PART) sh "$R/code/outils/taille.sh" "$R/reglages")
+	for l in $lignes; do [ "$(valeur "${l%%=*}")" = "${l#*=}" ] || regler "${l%%=*}" "${l#*=}"; done
+	# Docker ne voit pas qu'un fichier branché a changé : la base relit le sien en redémarrant.
+	if [ "$avant" != "$(cat "$R/reglages/base.conf")" ]; then
+		echo "La base redémarre, vos sites attendent quelques secondes."
+		docker compose restart db
+	fi
+	appliquer
+	sh "$R/code/outils/taille.sh" --ici | { read -r c m && echo "Réglé pour $c cœurs et $m Mo : $(sed -n 's/^shared_buffers = //p' "$R/reglages/base.conf") pour la base, $(valeur MILLIONS_DIRECT_GENS) connectés en temps réel."; }
+}
+. "$R/code/outils/fonctions.sh"
+appliquer() {
+	fonctions_a_la_console
+	docker compose up -d --wait --wait-timeout 600 --remove-orphans
+}
 sites() { # vérifie d'abord : une faute dans un fichier ne coupe rien
 	if ! docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >"$R/journaux/sites.log" 2>&1; then
 		tail -n 3 "$R/journaux/sites.log" >&2
@@ -112,6 +145,31 @@ case "$ordre" in
 		[ $# = 2 ] && echo "$1" | grep -Eq '^[A-Z][A-Z0-9_]+$' || stop "millions regler NOM VALEUR"
 		regler "$1" "$2"
 		appliquer
+		;;
+	taille) taille ;;
+	claude)
+		case "${1:-}" in
+			tout) regler MILLIONS_MCP_ECRITURE 1 && appliquer ;;
+			lecture) regler MILLIONS_MCP_ECRITURE 0 && appliquer ;;
+			'') ;;
+			*) stop "millions claude tout, ou millions claude lecture" ;;
+		esac
+		if [ -z "$(valeur MILLIONS_MCP_JETON)" ]; then echo "L'accès de Claude est coupé."
+		elif [ "$(valeur MILLIONS_MCP_ECRITURE)" = 1 ]; then echo "Claude peut tout faire : lire, changer la base, mettre des fonctions en ligne, régler le serveur."
+		else echo "Claude peut seulement lire. Pour qu'il fasse aussi le travail : millions claude tout"; fi
+		;;
+	relais)
+		case "${1:-}" in
+			cloudflare)
+				liste=$( (curl -fsS -m 20 https://www.cloudflare.com/ips-v4 && echo && curl -fsS -m 20 https://www.cloudflare.com/ips-v6) | tr -s ' \n' ' ' | sed 's/ $//') || stop "la liste de Cloudflare ne se télécharge pas, rien n'a changé"
+				echo "$liste" | grep -Eq '^([0-9a-f.:]+/[0-9]+ ){9,}[0-9a-f.:]+/[0-9]+$' || stop "la liste de Cloudflare est illisible, rien n'a changé"
+				regler MILLIONS_RELAIS "$liste"
+				;;
+			aucun) regler MILLIONS_RELAIS '' ;;
+			*) stop "millions relais cloudflare, ou millions relais aucun" ;;
+		esac
+		appliquer
+		echo "C'est réglé. Les visiteurs sont reconnus à leur vraie adresse."
 		;;
 	sites) sites ;;
 	mot-de-passe)

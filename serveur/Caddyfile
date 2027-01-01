@@ -1,15 +1,30 @@
 {
 	servers {
+		# Derrière un CDN, l'adresse du visiteur est celle que le CDN annonce, et seulement lui : « millions relais ».
+		trusted_proxies static {$MILLIONS_RELAIS}
+		trusted_proxies_strict
 		timeouts {
 			read_header 15s
 		}
 	}
 }
 
+# L'adresse du visiteur, qui sert à freiner les essais de mots de passe. Ce qu'il annonce lui-même n'est jamais cru.
+# À côté d'un autre serveur web (--a-cote), celui-ci écrit l'adresse en dernier. Docker la cache parfois derrière
+# une adresse privée : on garde alors celle-là, sans remonter à la précédente, que le visiteur a pu inventer.
+(visiteur) {
+	map "{$MILLIONS_FACADE} {header.X-Forwarded-For}" {visiteur} {
+		"~^oui (?:.*,)?\s*((?:10|127|172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)\.[0-9.]+)\s*$" "${1}"
+		default {client_ip}
+	}
+}
+
 {$MILLIONS_API} {
+	import visiteur
 	@api path /auth/v1/* /rest/v1/* /graphql/v1 /realtime/v1/* /storage/v1/* /functions/v1/* /sso/* /.well-known/oauth-authorization-server/auth/v1
 	handle @api {
 		reverse_proxy api-gw:8000 {
+			header_up X-Forwarded-For {visiteur}
 			# Garde les connexions ouvertes : avec 32, le réglage d'origine, Caddy en rouvre sans cesse sous la charge.
 			transport http {
 				keepalive_idle_conns_per_host 512
@@ -34,7 +49,10 @@
 }
 
 {$MILLIONS_CONSOLE} {
-	reverse_proxy console:4000
+	import visiteur
+	reverse_proxy console:4000 {
+		header_up X-Forwarded-For {visiteur}
+	}
 	header {
 		-Server
 		Strict-Transport-Security max-age=31536000
@@ -47,16 +65,19 @@
 	@ailleurs {
 		not method GET HEAD OPTIONS
 		header Origin *
-		not header Origin {scheme}://{hostport}
+		not header Origin {$MILLIONS_SCHEMA}://{hostport}
 	}
 	@autresite {
 		not method GET HEAD OPTIONS
 		header Sec-Fetch-Site *
 		not header Sec-Fetch-Site same-origin
 	}
+	import visiteur
 	respond @ailleurs 403
 	respond @autresite 403
-	reverse_proxy api-gw:8000
+	reverse_proxy api-gw:8000 {
+		header_up X-Forwarded-For {visiteur}
+	}
 	header {
 		-Server
 		X-Frame-Options SAMEORIGIN

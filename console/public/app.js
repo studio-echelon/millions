@@ -63,7 +63,7 @@ const confirme = (titre, texte, valider, action) => fenetre(titre, h('p', null, 
 const champ = (nom, etiquette, props = {}, note) => h('label', { class: 'c' }, h('span', null, etiquette, note && h('small', null, note)), h('input', { class: 'champ', name: nom, autocomplete: 'off', ...props }));
 
 /* ---------- ossature ---------- */
-const PAGES = [['', 'Vue d’ensemble', 'house', vue], ['tables', 'Tables', 'table-2', pageTables], ['schema', 'Schéma', 'schema', pageSchema], ['requetes', 'Requêtes', 'square-terminal', requetes], ['comptes', 'Comptes', 'users', comptes], ['fichiers', 'Fichiers', 'folder', fichiers], ['sauvegardes', 'Sauvegardes', 'archive', sauvegardes], ['transfert', 'Transfert', 'download', transfert], ['commandes', 'Commandes', 'star', pageCommandes], ['branchement', 'Branchement', 'plug', branchement]];
+const PAGES = [['', 'Vue d’ensemble', 'house', vue], ['tables', 'Tables', 'table-2', pageTables], ['schema', 'Schéma', 'schema', pageSchema], ['requetes', 'Requêtes', 'square-terminal', requetes], ['comptes', 'Comptes', 'users', comptes], ['fichiers', 'Fichiers', 'folder', fichiers], ['sauvegardes', 'Sauvegardes', 'archive', sauvegardes], ['transfert', 'Transfert', 'download', transfert], ['commandes', 'Commandes', 'star', pageCommandes], ['branchement', 'Branchement', 'plug', branchement], ['reglages', 'Réglages', 'reglages', pageReglages]];
 let tic; let tour = 0;
 function va() {
   clearInterval(tic); const n = ++tour;
@@ -492,6 +492,40 @@ const { data } = await millions.from('ma_table').select()`;
     h('section', { class: 'bloc' }, h('h2', null, 'Votre adresse'), h('p', null, 'À mettre à la place de l’ancienne adresse Supabase, partout dans vos sites'), cle(b.adresse), h('h2', null, 'Clé publique'), h('p', null, 'Elle peut aller dans le code de vos pages'), cle(b.clePublique)),
     h('section', { class: 'bloc' }, h('h2', null, 'Clé secrète'), h('p', null, 'Elle ouvre tout, sans aucune règle. Gardez-la sur un serveur, jamais dans une page'), secret)),
   h('div', { class: 'pile' }, b.studio && h('section', { class: 'bloc' }, h('h2', null, 'Studio'), h('p', null, 'Le tableau de bord de Supabase, sur votre serveur. Son nom et son mot de passe, sur le serveur : millions mot-de-passe'), h('div', { class: 'boutons' }, h('a', { class: 'bt noir', href: b.studio, target: '_blank', rel: 'noopener' }, ic('table-2'), 'Ouvrir Studio'))), h('section', { class: 'bloc' }, h('h2', null, 'Dans votre code'), h('p', null, 'La bibliothèque reste la même : seules l’adresse et la clé changent'), h('pre', null, h('code', null, code)), h('div', { class: 'boutons' }, bt('Copier le code', 'copy', copie(code), 'gris'))))));
+}
+
+/* ---------- réglages ---------- */
+const GROUPES = [['site', 'Votre site', 'Où reviennent les gens, et qui peut s’inscrire'], ['connexion', 'Se connecter avec', 'Un compte que vos visiteurs ont déjà'], ['courriels', 'Courriels', 'Pour confirmer une adresse et changer un mot de passe oublié'], ['alertes', 'Alertes', 'Être prévenu quand quelque chose casse'], ['paiements', 'Paiements', 'Stripe, relié aux abonnements'], ['serveur', 'Serveur', 'Limites et sauvegardes']];
+/** Suit une demande jusqu'au bout, même si la console redémarre en route. */
+async function suivre(id) {
+  for (let i = 0; i < 200; i++) {
+    await new Promise((ok) => { setTimeout(ok, 1000); });
+    const r = await api('GET', `reglages/${id}`).catch((e) => { if (e.muet) throw e; return { etat: 'attente' }; });
+    if (r.etat === 'ok') return; if (r.etat === 'erreur') throw new Error(`${r.texte[0].toUpperCase()}${r.texte.slice(1)}`); if (i === 20 && r.etat === 'attente') throw new Error('Le serveur n’a pas pris la demande. Sur le serveur, tapez : millions');
+  }
+  throw new Error('C’est long. Regardez la vue d’ensemble avant de recommencer');
+}
+async function pageReglages(pose, _, ici) {
+  let d; const lire = async () => { d = await api('GET', 'reglages'); if (ici()) montre(); };
+  const envoyer = async (v) => { if (!Object.keys(v).length) return; await suivre((await api('POST', 'reglages', v)).id); dire('C’est en place'); await lire(); };
+  const de = (nom) => d.reglages.find((r) => r.nom === nom);
+  const saisie = (r) => (r.genre === 'choix' ? h('label', { class: 'bascule' }, h('input', { type: 'checkbox', name: r.nom, role: 'switch', checked: r.valeur === 'true' }), h('span', null, r.titre, r.aide && h('small', null, r.aide)))
+    : champ(r.nom, r.titre, r.genre === 'secret' ? { type: 'password', autocomplete: 'new-password', placeholder: r.rempli ? 'Déjà rempli. Vide : on n’y touche pas' : '', spellcheck: 'false' } : { value: r.valeur, spellcheck: 'false' }, r.aide || null));
+  /** N'envoie que ce qui a bougé : un service dont rien ne change ne redémarre pas. */
+  const change = (l, f) => Object.fromEntries(l.map((r) => [r, r.genre === 'choix' ? String(f.has(r.nom)) : String(f.get(r.nom) ?? '').trim()]).filter(([r, v]) => (r.genre === 'secret' ? v : v !== (r.genre === 'choix' ? String(r.valeur === 'true') : r.valeur))).map(([r, v]) => [r.nom, v]));
+  const ouvrir = (titre, l, avant) => fenetre(titre, [avant, ...l.map(saisie), h('p', { class: 'note' }, 'Le service concerné redémarre : quelques secondes')], { action: async (f) => envoyer(change(l, f)) }).classList.add('reglettes');
+  const fournisseur = (r) => { const c = r.nom.replace('_ENABLED', ''); return ouvrir(`Connexion avec ${r.titre}`, [r, de(`${c}_CLIENT_ID`), de(`${c}_SECRET`)], h('div', null, h('p', null, `L’adresse de retour à donner à ${r.titre}`), h('div', { class: 'cle' }, h('code', null, d.retour), rond('Copier', 'copy', copie(d.retour), 'noir')))); };
+  const etat = (r) => (r.genre === 'secret' ? (r.rempli ? 'Rempli' : 'Vide') : r.genre === 'choix' ? (r.valeur === 'true' ? 'Oui' : 'Non') : r.valeur || (/d’origine/.test(r.aide) ? 'D’origine' : 'Vide'));
+  const ligne = (r) => h('div', { class: 'reglage' }, h('span', null, r.titre), h('b', { class: ['Vide', 'D’origine'].includes(etat(r)) ? 'pale' : '' }, etat(r)));
+  const bloc = ([cle, titre, texte]) => { const l = d.reglages.filter((r) => r.groupe === cle); return h('section', { class: 'bloc' }, h('div', { class: 'haut' }, h('div', null, h('h2', null, titre), h('p', null, texte)), cle !== 'connexion' && bt('Changer', null, () => ouvrir(titre, l), 'gris', { 'aria-label': `Changer : ${titre}` })),
+    cle === 'connexion' ? h('div', { class: 'seaux' }, l.filter((r) => r.nom.endsWith('_ENABLED')).map((r) => h('button', { type: 'button', class: `bt ${r.valeur === 'true' ? '' : 'gris'}`, 'aria-label': `${r.titre}, ${r.valeur === 'true' ? 'en marche' : 'coupé'}`, onclick: () => fournisseur(r) }, r.valeur === 'true' && ic('check'), r.titre))) : l.map(ligne)); };
+  const cles = () => h('section', { class: 'bloc' }, h('div', { class: 'haut' }, h('div', null, h('h2', null, 'Clés des fonctions'), h('p', null, 'Vos Edge Functions les lisent avec Deno.env.get. Une fois posées, elles ne s’affichent plus')), bt('Ajouter', 'plus', () => fenetre('Nouvelle clé', [champ('nom', 'Nom', { required: true, pattern: '[A-Z][A-Z0-9_]{1,60}', placeholder: 'RESEND_API_KEY', spellcheck: 'false', title: 'En majuscules' }), champ('valeur', 'Valeur', { required: true, type: 'password', autocomplete: 'new-password' })], { action: async (f) => { await api('POST', 'cles', Object.fromEntries(f)); dire('Clé ajoutée'); await lire(); } }), 'gris')),
+    d.cles.length ? d.cles.map((c) => h('div', { class: 'reglage' }, h('code', null, c), rond(`Retirer ${c}`, 'trash-2', () => confirme('Retirer cette clé ?', `Les fonctions qui lisent ${c} ne la trouveront plus. Sa valeur ne se récupère pas`, 'Retirer', async () => { await api('DELETE', `cles/${u(c)}`); await lire(); })))) : h('p', null, 'Aucune pour le moment'));
+  const montre = () => { const tout = de('MILLIONS_MCP_ECRITURE').valeur === '1';
+    pose(tete('Réglages'), h('section', { class: 'claude mode' }, h('div', null, h('h2', null, bel(tout ? 'Claude fait *tout le travail*' : 'Claude regarde, *sans toucher*')), h('p', null, tout ? 'Il crée vos tables, met vos fonctions en ligne et règle le serveur. Une sauvegarde part avant chaque changement de structure, et vos secrets ne passent pas par la discussion' : 'Il lit la base et l’état du serveur, et vous dit quoi faire. Laissez-le faire pour qu’il crée les tables, mette les fonctions en ligne et règle le serveur à votre place')),
+      h('div', { class: 'choix', role: 'group', 'aria-label': 'Ce que Claude a le droit de faire' }, [['0', 'Il regarde', 'eye'], ['1', 'Il fait tout', 'zap']].map(([v, t, i]) => h('button', { type: 'button', 'aria-pressed': String((v === '1') === tout), onclick: () => ((v === '1') === tout ? null : v === '1' ? confirme('Laisser Claude tout faire ?', 'Il pourra changer vos données et vos tables, mettre du code en ligne et redémarrer des services. À réserver à votre propre Claude. Redémarrez-le ensuite pour qu’il voie ses nouveaux outils', 'Oui, tout', () => envoyer({ MILLIONS_MCP_ECRITURE: '1' })) : essaie(() => envoyer({ MILLIONS_MCP_ECRITURE: '0' }))()) }, ic(i), t)))),
+    h('div', { class: 'etapes egales' }, h('div', { class: 'pile' }, GROUPES.filter((_g, i) => i % 2 === 0).map(bloc)), h('div', { class: 'pile' }, GROUPES.filter((_g, i) => i % 2).map(bloc), cles()))); };
+  await lire();
 }
 
 addEventListener('hashchange', va);

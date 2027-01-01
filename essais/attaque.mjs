@@ -1,12 +1,12 @@
 // Essaie d'entrer de force dans une vraie installation, comme le ferait quelqu'un sur Internet.
 // Sur une machine d'essai seulement, après l'installation : sudo node essais/attaque.mjs
 import fs from 'node:fs'; import net from 'node:net'; import crypto from 'node:crypto'; import assert from 'node:assert/strict';
-import { ID, R, api, bilan, con, connexion, dit, dort, entre, env, lance, mcp, pas, sql, tente } from './vraie.mjs';
+import { ID, R, api, bilan, con, connexion, dit, dort, entre, env, jusqua, lance, lisEnv, mcp, pas, sql, tente } from './vraie.mjs';
 const A = env.MILLIONS_API; const C = env.MILLIONS_CONSOLE; const S = env.MILLIONS_STUDIO; const PUB = env.SUPABASE_PUBLISHABLE_KEY;
 const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url');
 const faux = (alg, role, cle) => { const t = `${b64({ alg, typ: 'JWT' })}.${b64({ role, iss: 'supabase', sub: crypto.randomUUID(), aud: 'authenticated', exp: 4e9 })}`; return `${t}.${alg === 'none' ? '' : crypto.createHmac('sha256', cle).update(t).digest('base64url')}`; };
 const brut = (hote, texte, attente = 1500) => new Promise((ok) => { const s = net.connect(80, '127.0.0.1'); let r = ''; s.on('data', (x) => { r += x; }); s.on('error', () => ok(r)); s.on('close', () => ok(r)); s.on('connect', () => s.write(texte.replaceAll('HOTE', new URL(hote).host))); setTimeout(() => { s.destroy(); ok(r); }, attente); });
-const debout = async () => { assert.equal((await fetch(`${C}/sante`)).status, 200); assert.equal((await fetch(`${A}/auth/v1/health`, { headers: { apikey: PUB } })).status, 200); };
+const env_ = () => lisEnv().MILLIONS_RELAIS ?? ''; const debout = async () => { assert.equal((await fetch(`${C}/sante`)).status, 200); assert.equal((await fetch(`${A}/auth/v1/health`, { headers: { apikey: PUB } })).status, 200); };
 
 await pas('préparation', async () => {
   await entre(); await con('POST', 'comptes', { courriel: 'essai@exemple.fr', motDePasse: 'essai-complet-1' });
@@ -16,8 +16,10 @@ await pas('préparation', async () => {
   await sql("notify pgrst, 'reload schema'"); await con('POST', 'fichiers', { nom: 'prive', public: false }); await con('POST', 'fichiers', { nom: 'ouvert', public: true }); await con('POST', 'fichiers/prive?chemin=contrat.txt', 'secret'); await con('POST', 'fichiers/ouvert?chemin=logo.txt', 'public'); await dort(2);
 });
 await tente('ports : seuls 80 et 443 sont ouverts sur Internet', () => {
-  const l = dit('ss', '-ltnpH').split('\n').filter((x) => /docker-proxy/.test(x)).map((x) => x.trim().split(/\s+/)[3]).filter((a) => !/^(127\.|\[::1\])/.test(a)).map((a) => a.split(':').pop());
-  assert.ok(l.length); assert.deepEqual([...new Set(l)].sort(), ['443', '80']);
+  // Un essai (--local) n'écoute que cette machine : rien ne doit dépasser. Sur un vrai serveur, sans MILLIONS_ECOUTE, seulement 80 et 443.
+  const l = dit('ss', '-ltnpH').split('\n').filter((x) => /docker-proxy/.test(x)).map((x) => x.trim().split(/\s+/)[3]); assert.ok(l.includes('127.0.0.1:80')); assert.deepEqual(l.filter((a) => !/^(127\.|\[::1\])/.test(a)), []);
+  const vrai = JSON.parse(dit('sh', '-c', `cd ${R}/supabase && MILLIONS_ECOUTE= docker compose config --format json`)); const ouverts = Object.values(vrai.services).flatMap((s) => s.ports || []).filter((x) => !/^127\./.test(x.host_ip || '')).map((x) => String(x.published));
+  assert.deepEqual([...new Set(ouverts)].sort(), ['443', '80']);
 });
 await tente('secrets : illisibles pour les autres, absents des journaux', () => {
   for (const f of [`${R}/supabase/.env`, `${R}/supabase/backups`, `${R}/sauvegardes`, R]) assert.equal(fs.statSync(f).mode & 0o077, 0, f);
@@ -107,6 +109,15 @@ await tente('deviner un mot de passe : freiné, même en changeant d’adresse a
   console.log('    comptes :', c); assert.ok(c[429] > 20, 'les essais sur les comptes ne sont pas freinés'); assert.ok(!c[200]);
   const e = {}; await Promise.all(Array.from({ length: 200 }, async (_, k) => { const r = await fetch(`${C}/api/entree`, { method: 'POST', headers: { 'x-millions': '1', 'x-forwarded-for': `7.7.7.${k}`, forwarded: `for=7.7.7.${k}` }, body: JSON.stringify({ motDePasse: `faux-${k}` }) }); e[r.status] = (e[r.status] || 0) + 1; })); console.log('    console :', e); assert.ok((e[401] || 0) <= 20 && e[429] >= 180 && !e[200], 'les essais sur la console ne sont pas freinés');
   lance('millions', 'redemarrer', 'console', 'auth');
+});
+await tente('derrière un CDN : on croit son adresse annoncée, pas celle que le visiteur invente', async () => {
+  const essai = async (xff) => (await fetch(`${C}/api/entree`, { method: 'POST', headers: { 'x-millions': '1', 'x-forwarded-for': xff }, body: JSON.stringify({ motDePasse: 'faux' }) })).status;
+  const pret = () => jusqua('façade', debout); // changer de relais relance la façade : deux secondes
+  lance('millions', 'relais', 'cloudflare'); await pret(); assert.ok(env_().split(' ').length >= 10, 'liste de Cloudflare trop courte'); // on ne vient pas de chez eux : rien n'est cru
+  const a = []; for (let i = 0; i < 12; i++) a.push(await essai(`6.6.6.${i}`)); assert.ok(a.slice(6).every((s) => s === 429), `adresse crue à tort : ${a}`);
+  lance('millions', 'regler', 'MILLIONS_RELAIS', '172.16.0.0/12 192.168.0.0/16'); lance('millions', 'redemarrer', 'console'); await pret(); // ici, le relais est cette machine
+  const b = []; for (let i = 0; i < 12; i++) b.push(await essai(`6.6.6.${i}, 8.8.8.8`)); assert.ok(b.slice(6).every((s) => s === 429), `une adresse inventée passe le frein : ${b}`); assert.equal(await essai('8.8.4.4'), 401, 'un autre visiteur est freiné à sa place');
+  lance('millions', 'relais', 'aucun'); assert.equal(env_(), ''); lance('millions', 'redemarrer', 'console'); await pret();
 });
 await tente('après tout ça, rien n’a bougé', async () => { await entre(); assert.match(dit('millions', 'etat'), /Tout va bien/); assert.deepEqual(await sql('select secret from public.coffre'), [['à la victime']]); assert.equal(ID.method, 'POST'); });
 bilan('Personne n’est entré.');

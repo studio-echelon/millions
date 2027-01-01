@@ -6,6 +6,10 @@ x-journal: &journal
   driver: json-file
   options: { max-size: 20m, max-file: "5" }
 
+# Un visiteur connecté est un fichier ouvert. Certains Docker n'en donnent que 1 024 par programme.
+x-ouverts: &ouverts
+  nofile: { soft: 100000, hard: 100000 }
+
 services:
   # Studio s'allume avec COMPOSE_PROFILES=studio dans le .env (fait par l'installateur, sauf --sans-studio).
   # Studio et meta obéissent sans mot de passe à qui les joint de l'intérieur, et imgproxy montre tout fichier.
@@ -26,20 +30,50 @@ services:
       default: {}
       tableau: {}
     logging: *journal
+    ulimits: *ouverts
   supavisor:
     logging: *journal
-    # Il demande 100 000 fichiers ouverts et refuse de démarrer si Docker lui en donne moins.
-    ulimits:
-      nofile: { soft: 100000, hard: 100000 }
+    ulimits: *ouverts # il refuse de démarrer avec moins
     ports: !override
-      - 127.0.0.1:${POSTGRES_PORT}:5432
-      - 127.0.0.1:${POOLER_PROXY_PORT_TRANSACTION}:6543
+      - 127.0.0.1:${MILLIONS_PORT_BASE:-5432}:5432
+      - 127.0.0.1:${MILLIONS_PORT_TRANSACTIONS:-6543}:6543
 
   auth:
     logging: *journal
     environment:
       # L'adresse du visiteur, écrite par Caddy : sans elle, les essais de mot de passe ne sont pas freinés.
       GOTRUE_RATE_LIMIT_HEADER: X-Forwarded-For
+      GOTRUE_PASSWORD_MIN_LENGTH: ${MILLIONS_MDP_MIN:-6}
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: ${MILLIONS_COURRIELS_PAR_HEURE:-30}
+      # Connexion par un autre compte : page Réglages de la console.
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${GOOGLE_ENABLED:-false}
+      GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_GOOGLE_SECRET: ${GOOGLE_SECRET:-}
+      GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_GITHUB_ENABLED: ${GITHUB_ENABLED:-false}
+      GOTRUE_EXTERNAL_GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_GITHUB_SECRET: ${GITHUB_SECRET:-}
+      GOTRUE_EXTERNAL_GITHUB_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_DISCORD_ENABLED: ${DISCORD_ENABLED:-false}
+      GOTRUE_EXTERNAL_DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_DISCORD_SECRET: ${DISCORD_SECRET:-}
+      GOTRUE_EXTERNAL_DISCORD_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_APPLE_ENABLED: ${APPLE_ENABLED:-false}
+      GOTRUE_EXTERNAL_APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_APPLE_SECRET: ${APPLE_SECRET:-}
+      GOTRUE_EXTERNAL_APPLE_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_FACEBOOK_ENABLED: ${FACEBOOK_ENABLED:-false}
+      GOTRUE_EXTERNAL_FACEBOOK_CLIENT_ID: ${FACEBOOK_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_FACEBOOK_SECRET: ${FACEBOOK_SECRET:-}
+      GOTRUE_EXTERNAL_FACEBOOK_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_AZURE_ENABLED: ${AZURE_ENABLED:-false}
+      GOTRUE_EXTERNAL_AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_AZURE_SECRET: ${AZURE_SECRET:-}
+      GOTRUE_EXTERNAL_AZURE_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_TWITCH_ENABLED: ${TWITCH_ENABLED:-false}
+      GOTRUE_EXTERNAL_TWITCH_CLIENT_ID: ${TWITCH_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_TWITCH_SECRET: ${TWITCH_SECRET:-}
+      GOTRUE_EXTERNAL_TWITCH_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
 
   storage:
     networks: [default, images]
@@ -47,28 +81,57 @@ services:
     environment:
       FILE_SIZE_LIMIT: ${MILLIONS_FICHIER_MAX:-209715200}
 
+  # La base, l'API et le temps réel sont réglés pour la taille du serveur : voir outils/taille.sh.
   db:
     networks: [default, tableau]
     logging: *journal
-  rest: { logging: *journal }
-  realtime: { logging: *journal }
+    shm_size: 1g # les grosses requêtes partagent leur travail par là. D'origine, 64 Mo : elles échouent.
+    volumes:
+      - ../reglages/base.conf:/etc/postgresql-custom/conf.d/80-millions.conf:ro
+      - ../reglages/perso.conf:/etc/postgresql-custom/conf.d/90-perso.conf:ro
+  rest:
+    logging: *journal
+    ulimits: *ouverts
+    environment:
+      PGRST_DB_POOL: ${MILLIONS_API_CONNEXIONS:-10}
+  realtime:
+    logging: *journal
+    ulimits: *ouverts
+    environment:
+      RLIMIT_NOFILE: "100000"
+      MAX_CONNECTIONS: "20000"
+      TENANT_MAX_CONCURRENT_USERS: ${MILLIONS_DIRECT_GENS:-200}
+      TENANT_MAX_EVENTS_PER_SECOND: ${MILLIONS_DIRECT_MESSAGES:-100}
+      TENANT_MAX_BYTES_PER_SECOND: ${MILLIONS_DIRECT_OCTETS:-100000}
+      TENANT_MAX_JOINS_PER_SECOND: ${MILLIONS_DIRECT_ARRIVEES:-100}
   imgproxy:
     networks: [images]
     logging: *journal
-  functions: { logging: *journal }
+  functions:
+    logging: *journal
+    stop_grace_period: 2s # il ne répond déjà plus pendant qu'il s'arrête : 10 secondes de coupure, d'origine
+    env_file: # les clés que vous donnez à vos fonctions : page Réglages de la console
+      - path: ../reglages/fonctions.env
+        required: false
 
   caddy:
     container_name: millions-caddy
     logging: *journal
     image: caddy:2-alpine
     restart: unless-stopped
+    ulimits: *ouverts
+    # MILLIONS_ECOUTE est vide, ou « 127.0.0.1: » pour un essai (--local), que seule cette machine peut alors ouvrir.
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${MILLIONS_ECOUTE:-}80:80"
+      - "${MILLIONS_ECOUTE:-}443:443"
+      - "${MILLIONS_ECOUTE:-}443:443/udp"
     environment:
       MILLIONS_API: ${MILLIONS_API}
       MILLIONS_CONSOLE: ${MILLIONS_CONSOLE}
+      MILLIONS_SCHEMA: "{scheme}"
+      MILLIONS_FACADE: "non"
+      # Les relais (CDN) dont on croit l'adresse annoncée. Par défaut aucun : 192.0.2.1 n'existe pas.
+      MILLIONS_RELAIS: ${MILLIONS_RELAIS:-192.0.2.1/32}
     volumes:
       - ../code/serveur/Caddyfile:/etc/caddy/Caddyfile:ro
       - ../sites:/etc/caddy/sites:ro
@@ -121,6 +184,11 @@ services:
     volumes:
       - ../sauvegardes:/sauvegardes
       - ../code/serveur/supabase-ca.crt:/supabase-ca.crt:ro
+      # Elle n'a aucun accès à Docker : elle dépose une demande, outils/ouvrier.sh la contrôle et répond.
+      - ../demandes:/atelier/demandes
+      - ../reponses:/atelier/reponses:ro
+      - ../code/serveur/reglages.tsv:/reglages.tsv:ro
+      - ./volumes/functions:/fonctions
     depends_on:
       db:
         condition: service_healthy

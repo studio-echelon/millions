@@ -14,6 +14,7 @@ Dans la console :
 - **Schéma** : toutes les tables et leurs liens sur une carte qu'on déplace et qu'on agrandit.
 - **Requêtes** : couleurs, propositions au clavier, historique gardé dans votre navigateur, résultat en tableau ou en barres, export CSV.
 - **Tables** : créer une table sans écrire de SQL, modifier une ligne sur le côté, voir colonnes, règles d'accès et index.
+- **Réglages** : adresse du site, connexion avec Google, GitHub ou cinq autres, courriels, alertes, paiements, clés des fonctions. Rien à taper sur le serveur.
 - **Activité** : requêtes, connexions, processeur et mémoire, une mesure par minute sur 24 heures. Elle repart de zéro si la console redémarre.
 - **Clair ou sombre**, sur ordinateur et sur téléphone.
 
@@ -53,11 +54,11 @@ Dans Claude Code, sur votre ordinateur :
 /plugin install millions@millions
 ```
 
-Puis dites « installe Millions sur mon VPS ». Claude vérifie le serveur, installe tout, contrôle que ça répond et se branche dessus. Il ne voit ni vos mots de passe ni vos clés Supabase. Il faut pouvoir se connecter au serveur avec une clé SSH.
+Puis dites « installe Millions sur mon VPS ». Claude vérifie le serveur, installe tout, contrôle que ça répond et se branche dessus. Il ne voit ni vos mots de passe ni vos clés Supabase. Une fois branché, [il fait le travail à votre place](#brancher-claude-mcp). Il faut pouvoir se connecter au serveur avec une clé SSH.
 
 ## Installer à la main
 
-Il faut un serveur Ubuntu ou Debian neuf, et trois noms chez votre hébergeur de domaine qui mènent à son adresse : `api.exemple.fr`, `console.exemple.fr` et `studio.exemple.fr`.
+Il faut un serveur Ubuntu ou Debian (neuf, ou [avec déjà un site dessus](#sur-un-serveur-qui-a-déjà-un-site)), et trois noms chez votre hébergeur de domaine qui mènent à son adresse : `api.exemple.fr`, `console.exemple.fr` et `studio.exemple.fr`.
 
 ```sh
 git clone https://github.com/studio-echelon/millions.git && cd millions
@@ -65,6 +66,24 @@ sudo sh installer.sh --domaine exemple.fr --cout 17.64
 ```
 
 Coupé en route ? Relancez la même commande, elle reprend. Le mot de passe de la console s'affiche à la fin ; pour le revoir, `millions mot-de-passe`.
+
+### Sur un serveur qui a déjà un site
+
+Ajoutez `--a-cote`. Votre site garde ses ports et ses réglages, Millions n'ouvre rien de plus sur Internet :
+
+```sh
+sudo sh installer.sh --a-cote --domaine exemple.fr
+```
+
+Il faut 3,5 Go de mémoire libre. Millions prend alors ses réglages sur la moitié de la mémoire du serveur.
+
+À la fin, il reste une étape : dire à votre serveur web d'envoyer les trois noms vers Millions. Pour nginx, le fichier est déjà écrit et l'installation affiche les deux commandes à lancer. Pour un autre, envoyez ces noms vers l'adresse affichée, avec HTTPS et les websockets.
+
+- Si `api.exemple.fr` sert déjà, prenez un nom à part : `--domaine data.exemple.fr`.
+- Si votre serveur web tourne dans Docker, l'installation le voit et vous donne l'adresse à utiliser, sur son propre réseau.
+- Si un autre Supabase tourne déjà là, ou si Docker est trop ancien, l'installation s'arrête sans rien toucher.
+
+Les deux partagent le même serveur : s'il tombe ou s'il sature, les deux s'arrêtent. Essayé avec nginx, posé sur le serveur et dans Docker. Pas encore avec Apache, Traefik, Coolify ou Plesk.
 
 ### Une seule commande : `millions`
 
@@ -89,6 +108,7 @@ Tout est rangé dans un seul dossier, avec un mode d'emploi que Claude lit en ar
 ├── supabase/      les logiciels officiels, vos réglages (.env), vos données
 ├── sites/         un fichier par site web
 ├── www/           les pages de ces sites
+├── reglages/      la base, réglée pour la taille du serveur
 ├── sauvegardes/   la base, toutes les heures
 ├── journaux/      copie externe, dernière restauration
 └── code/          Millions
@@ -103,7 +123,7 @@ Studio, le tableau de bord officiel de Supabase, est installé aussi, protégé 
 
 Ensuite :
 
-1. **Courriels.** `millions reglages`, lignes `SMTP_`. Sans ça, ni confirmation d'inscription ni mot de passe oublié.
+1. **Courriels.** Console, page **Réglages**. Sans ça, ni confirmation d'inscription ni mot de passe oublié.
 2. **Copie ailleurs.** `millions copie u123456@u123456.your-storagebox.de 23`. Une sauvegarde gardée sur le même serveur disparaît avec lui.
 3. **Vos sites.** Copiez l'exemple de `/opt/millions/sites`, puis `millions sites`. Un fichier mal écrit est refusé sans rien couper.
 
@@ -120,8 +140,8 @@ Dans la console, page **Transfert** : choisissez « Une seule fois », puis coll
 
 | Suit | À refaire à la main |
 |---|---|
-| Tables, données, vues, index, règles d'accès | Edge Functions (dans `supabase/volumes/functions`) |
-| Fonctions SQL et déclencheurs, même ceux posés sur les comptes | Connexion par Google, GitHub, etc. |
+| Tables, données, vues, index, règles d'accès | Edge Functions : donnez leur code à Claude, il les met en ligne |
+| Fonctions SQL et déclencheurs, même ceux posés sur les comptes | Connexion par Google, GitHub, etc. (page Réglages) |
 | Comptes, avec leurs mots de passe | Tâches planifiées et secrets du Vault |
 | Fichiers, avec leur propriétaire et leurs règles | Fonctions, règles ou types modifiés après un premier transfert (la page les liste) |
 | Tables suivies en temps réel | Réglages des courriels |
@@ -161,7 +181,7 @@ Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, 
 
 ![La page Branchement](docs/claude.png)
 
-Millions contient un serveur MCP. Claude peut alors répondre à « combien de comptes ce mois-ci ? » en regardant lui-même dans la base. Dans la console, page Branchement, copiez la commande :
+Millions contient un serveur MCP. Claude regarde alors lui-même dans la base et, si vous le permettez, fait le travail : « ajoute des avis sous mes produits », « branche mon site », « règle la connexion avec Google ». Dans la console, page Branchement, copiez la commande :
 
 ```sh
 claude mcp add --transport http millions https://console.exemple.fr/mcp --header "Authorization: Bearer <votre jeton>"
@@ -178,7 +198,27 @@ claude mcp add --transport http millions https://console.exemple.fr/mcp --header
 | `sauvegarder` | Lance une sauvegarde |
 | `etat_du_doublon`, `rattraper_doublon` | La copie de Supabase est-elle à jour et identique ? Et la mettre à jour tout de suite |
 | `lister_commandes`, `lancer_commande`, `ajouter_commande` | Vos questions toutes prêtes |
-| `ecrire_sql` | Coupé par défaut |
+| `brancher_un_site`, `types_typescript` | De quoi relier un site : adresse, clé publique, code, types de la base |
+| `lister_fonctions`, `lire_fonction`, `lister_migrations`, `modeles_prets` | Ce qui est déjà en place |
+| `lire_reglages`, `journaux` | Les réglages, sans aucun secret, et ce que dit chaque service |
+
+### Le laisser tout faire
+
+![La page Réglages](docs/reglages.png)
+
+Au départ, Claude regarde sans toucher. Dans la console, page **Réglages**, choisissez « Il fait tout ». Il reçoit alors aussi :
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `essayer_sql`, `appliquer_migration` | Change la structure de la base. Essayé pour de faux d'abord, puis d'un bloc : tout passe ou rien. Une sauvegarde part avant, et le changement est noté comme chez Supabase |
+| `poser_fonction`, `retirer_fonction` | Met une Edge Function en ligne et vérifie qu'elle démarre. Sinon, il reçoit l'erreur et corrige. L'ancienne version est gardée. Toutes les fonctions se coupent quelques secondes |
+| `changer_reglages`, `redemarrer_service` | Règle le serveur. Si un service refuse de repartir, l'ancien réglage revient |
+| `poser_modele`, `creer_dossier_de_fichiers` | Commentaires, messages privés, abonnements, dossiers de fichiers |
+| `ecrire_sql` | Modifie des données |
+
+Un mot de passe ou une clé ne passe jamais par la discussion : Claude refuse de les régler, vous les mettez dans la page Réglages, et ils ne se réaffichent nulle part. Claude ne peut pas non plus changer lui-même ce qu'il a le droit de faire.
+
+Ces outils couvrent ceux du serveur MCP de Supabase, sauf les branches de test, la création de projets et la recherche dans leur documentation.
 
 ### Les commandes
 
@@ -190,7 +230,7 @@ Pour ajouter la vôtre, dites à Claude « ajoute une commande qui me donne les 
 
 - Le jeton permet de lire **toutes vos tables et la liste des comptes**, courriels compris, et ce que Claude lit part chez Anthropic. Ne le donnez qu'aux personnes qui ont déjà le mot de passe de la console.
 - Il ne permet pas de lire les mots de passe, même chiffrés, ni les jetons de connexion des visiteurs, ni le Vault. Une clé écrite en dur dans une fonction ou un déclencheur reste lisible : rangez-la dans le Vault.
-- Pour autoriser l'écriture : `millions regler MILLIONS_MCP_ECRITURE 1`. Pour tout couper : `millions regler MILLIONS_MCP_JETON ""`. Pour rouvrir : un jeton de 32 caractères au moins.
+- « Il fait tout » donne tous les droits sur vos données à qui tient le jeton, et une fonction peut lire les clés que vous lui confiez. Gardez ce mode pour votre propre Claude. Sur le serveur : `millions claude tout` ou `millions claude lecture`. Pour tout couper : `millions regler MILLIONS_MCP_JETON ""`. Pour rouvrir : un jeton de 32 caractères au moins.
 - La lecture passe par un utilisateur PostgreSQL à part, `millions_lecture`, qui n'a aucun droit d'écriture ni sur les fichiers du serveur.
 - L'accès marche avec les logiciels qui savent envoyer un jeton, comme Claude Code. Les connecteurs de claude.ai demandent une connexion OAuth, que Millions n'a pas.
 
@@ -249,7 +289,7 @@ Mesuré sur le banc du projet, avec 4 processeurs réservés aux vrais logiciels
 ### Paiements avec Stripe
 
 1. Dans Stripe, créez vos prix, puis un webhook vers `https://api.exemple.fr/millions/v1/stripe` avec les événements `checkout.session.*`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.funds_*` et `customer.subscription.*`.
-2. Avec `millions reglages` :
+2. Dans la console, page **Réglages**, partie Paiements :
 
 | Ligne | Valeur |
 |---|---|
@@ -263,6 +303,31 @@ Mesuré sur le banc du projet, avec 4 processeurs réservés aux vrais logiciels
 Les cartes ne passent jamais par votre serveur : la page est celle de Stripe. Reçus, échecs, remboursements et litiges vont dans `paiements`, en centimes, une seule fois chacun, même si Stripe répète ou envoie dans le désordre. Toutes les heures et au démarrage, le guichet demande à Stripe ce qu'il aurait manqué. Ce n'est pas une comptabilité : factures et TVA restent chez Stripe.
 
 `evenements_stripe` garde les messages de Stripe tels quels, donc des noms et des courriels : effacez les anciens si vous n'en avez plus besoin.
+
+## Un gros site
+
+La base, l'API et le temps réel se règlent seuls sur la taille du serveur, à l'installation et à chaque mise à jour. D'origine, la version à héberger soi-même de Supabase garde les mêmes réglages partout : 128 Mo pour la base et 200 connectés en temps réel.
+
+Mesuré sur une machine GitHub de 4 cœurs et 16 Go, la taille d'un VPS courant, avec 2 millions d'articles et 500 000 commentaires. La même machine jouait aussi les visiteurs : un serveur à lui seul a donc plus de marge.
+
+| Connectés en temps réel | Réglages d'origine | Millions |
+|---|---|---|
+| 500 | 200 entrent, 300 refusés | 500, tous les messages reçus |
+| 2 000 | 205 entrent | 2 000, tous les messages reçus |
+| 5 000 | 200 entrent | 5 000, 49 000 messages sur 49 000, 95 % en 5 ms |
+
+| Visiteurs en même temps | Demandes par seconde | La moitié servies en | 95 % servies en | Ratées |
+|---|---|---|---|---|
+| 1 000 | 497 | 2 ms | 4 ms | 0 |
+| 3 000 | 1 469 | 7 ms | 0,54 s | 0 |
+| 6 000 | 1 435 | 2,6 s | 6,9 s | 0 |
+
+Le moins bon de cinq passages : au meilleur, 95 % des demandes passent en 5 ms à 3 000 visiteurs, et en 1,2 s à 6 000. Chaque visiteur fait une demande toutes les 1 à 3 secondes, une sur dix écrit. Toutes les écritures confirmées étaient en base. Au-delà de 3 000 visiteurs actifs en même temps, rien ne se perd mais tout ralentit : il faut plus de cœurs.
+
+- **Serveur agrandi ?** `millions taille`. La commande `millions` vous le rappelle.
+- **Vos propres réglages PostgreSQL** vont dans `reglages/perso.conf`, que Millions ne modifie jamais. `millions regler MILLIONS_TAILLE fixe` arrête le réglage automatique.
+- **Cloudflare devant ?** `millions relais cloudflare`. Sans ça, tous vos visiteurs semblent venir de la même adresse, et le frein contre les essais de mots de passe les bloque ensemble.
+- **Les limites.** 10 000 connectés en temps réel au plus. Et un seul serveur : s'il tombe, le site tombe. Pour un site où chaque minute d'arrêt coûte cher, c'est Supabase qu'il faut.
 
 ## Vérifier la charge
 
@@ -314,13 +379,13 @@ Les attaques sont dans [SECURITY.md](SECURITY.md).
 - Un VPS public, avec un vrai nom de domaine et HTTPS. Les essais tournent sur des machines GitHub, sans adresse publique.
 - Un transfert depuis un projet hébergé chez Supabase. Il est essayé depuis une autre base, faite avec l'image officielle de Supabase.
 - Un vrai compte Stripe.
-- Le temps réel avec beaucoup de messages à la fois.
+- Le temps réel au-delà de 5 000 connectés, ou par les changements de la base (`postgres_changes`) à fort volume. Les chiffres plus haut sont ceux des salons (`broadcast`).
 
 Pour un site qui a déjà des utilisateurs, gardez Supabase en principal et [Millions en doublon](#garder-les-deux-en-doublon) le temps de vérifier.
 
 ## Essais
 
-`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure, ouvre Studio, transfère une autre base, puis rejoue une mise à jour ratée, une mise à jour réussie, une copie externe et une reprise sur une machine vidée.
+`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure, ouvre Studio, transfère une autre base, puis rejoue une mise à jour ratée, une mise à jour réussie, une copie externe et une reprise sur une machine vidée. Il rejoue aussi l'essai du gros site, le passage depuis la version 0.2.0 et l'installation à côté d'un site qui tourne déjà.
 
 ## Licence
 

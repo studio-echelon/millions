@@ -1,0 +1,13 @@
+# Avec --a-cote : un autre serveur web tient déjà les ports 80 et 443, et envoie ici ce qui revient à Millions.
+# Il s'occupe de HTTPS. Millions n'écoute que cette machine, et rien de ce qui existe ne change.
+services:
+  caddy:
+    ports: !override
+      - "${MILLIONS_PONT:-127.0.0.1}:${MILLIONS_PORT_WEB:-8480}:80"
+    environment:
+      MILLIONS_API: ${MILLIONS_ICI_API}
+      MILLIONS_CONSOLE: ${MILLIONS_ICI_CONSOLE}
+      MILLIONS_SCHEMA: https
+      MILLIONS_FACADE: "oui"
+      # Seul l'autre serveur web arrive jusqu'ici : on croit l'adresse du visiteur qu'il annonce.
+      MILLIONS_RELAIS: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 ${MILLIONS_RELAIS:-}
