@@ -277,7 +277,7 @@ remarques "$T/err"
 # Une fonction, une règle ou un index modifié là-bas n'est pas remplacé ici sans vous : il est nommé.
 q=$(dit "$OBJETS" | awk -v a="$AMOI" '{ gsub(/AMOI/, a); print }')
 if [ -n "$SUIVI" ] && lire "$q" >"$T/la-bas" 2>/dev/null && psql -XqAt -F "$US" -c "$q" >"$T/chez-nous" 2>/dev/null; then
-	awk -F "$US" 'NR == FNR { d[$1] = $2; next } !($1 in d) { print $1 " : absent ici" } ($1 in d) && d[$1] != $2 { print $1 " : différent ici, à reprendre à la main s’il a changé sur Supabase" }' "$T/chez-nous" "$T/la-bas" | sort | head -n 40 >>.tr
+	awk -F "$US" 'NR == FNR { d[$1] = $2; next } !($1 in d) { print $1 " : absent ici" } ($1 in d) && d[$1] != $2 { print $1 " : différent ici, à reprendre à la main si Supabase a changé" }' "$T/chez-nous" "$T/la-bas" | sort | head -n 40 >>.tr
 fi
 [ -z "$SUIVI" ] || publie .td .doublon-tables
 publie .tt .transfert-tables

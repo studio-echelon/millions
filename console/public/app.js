@@ -29,10 +29,10 @@ function compte(noeud, fin, ecrit, debut = 0) {
   noeud.textContent = ecrit(debut); requestAnimationFrame(pas); return noeud;
 }
 let minuterie;
-function dire(t) { const m = $('#mot'); m.textContent = t; m.classList.add('la'); clearTimeout(minuterie); minuterie = setTimeout(() => m.classList.remove('la'), 3200); }
+function dire(t) { const m = $('#mot'); if (m.showPopover) { if (m.matches(':popover-open')) m.hidePopover(); m.showPopover(); } /* au-dessus des fenêtres ouvertes */ m.textContent = t; m.classList.add('la'); clearTimeout(minuterie); minuterie = setTimeout(() => m.classList.remove('la'), 3200); }
 async function api(methode, chemin, corps) {
   const brut = corps instanceof File;
-  const r = await fetch(`/api/${chemin}`, { method: methode, headers: { 'x-millions': '1', ...(corps && !brut ? { 'content-type': 'application/json' } : {}) }, body: corps ? (brut ? corps : JSON.stringify(corps)) : undefined });
+  const r = await fetch(`/api/${chemin}`, { signal: brut ? undefined : AbortSignal.timeout(60000), method: methode, headers: { 'x-millions': '1', ...(corps && !brut ? { 'content-type': 'application/json' } : {}) }, body: corps ? (brut ? corps : JSON.stringify(corps)) : undefined }).catch(() => { throw new Error('Le serveur ne répond pas.'); });
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && chemin !== 'entree') { entree(); throw Object.assign(new Error('Session terminée.'), { muet: true }); }
   if (!r.ok) throw Object.assign(new Error(d.erreur || 'Le serveur ne répond pas.'), { position: d.position });
@@ -80,9 +80,17 @@ function va() {
   for (const a of document.querySelectorAll('nav a')) a.dataset.p === p[0] ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   document.title = `${p[1]} · Millions`; glisseur();
   let neuf = true; const attente = setTimeout(() => { if (n === tour && neuf) main.replaceChildren(h('div', { class: 'tete' }, h('h1', null, p[1])), squelette()); }, 160); // seulement si le serveur tarde
-  const pose = (...x) => { if (n !== tour) return; clearTimeout(attente); main.replaceChildren(...x.flat().filter(Boolean)); if (!neuf) main.classList.remove('entre'); else { neuf = false; main.classList.remove('entre'); void main.offsetWidth; main.classList.add('entre'); } };
+  const pose = (...x) => { if (n !== tour) return; clearTimeout(attente); garde(main, () => main.replaceChildren(...x.flat().filter(Boolean))); if (!neuf) main.classList.remove('entre'); else { neuf = false; main.classList.remove('entre'); void main.offsetWidth; main.classList.add('entre'); } };
   p[3](pose, suite, () => n === tour).catch((e) => { if (!e.muet) pose(tete(p[1]), h('div', { class: 'erreur' }, e.message)); });
 }
+/** Redessine une zone sans faire perdre sa place à qui s'y promène au clavier. */
+const FOYERS = 'a,button,input,select,textarea,summary,[tabindex]';
+function garde(zone, f) {
+  const a = document.activeElement; const i = a && zone.contains(a) ? [...zone.querySelectorAll(FOYERS)].indexOf(a) : -1; f();
+  if (i >= 0 && !zone.contains(document.activeElement)) { const b = zone.querySelectorAll(FOYERS)[i]; if (b?.tagName === a.tagName) b.focus({ preventScroll: true }); }
+}
+/** Quelqu'un est en train de sélectionner du texte ici : on ne lui retire pas sous la main. */
+const lit = () => { const s = getSelection(); return !!s && !s.isCollapsed && !!$('main')?.contains(s.anchorNode); };
 const squelette = () => h('div', { class: 'bloc squelette', 'aria-hidden': 'true' }, [62, 88, 74, 91, 68, 80].map((x) => { const i = h('i'); i.style.width = `${x}%`; return i; }));
 /** Le fond clair de la page choisie glisse d'un lien à l'autre. */
 function glisseur() { const a = $('nav a[aria-current]'); const c = $('.curseur'); if (!a || !c) return; const neuf = !c.style.width; if (neuf) c.style.transition = 'none'; c.style.width = `${a.offsetWidth}px`; c.style.height = `${a.offsetHeight}px`; c.style.transform = `translate(${a.offsetLeft}px,${a.offsetTop}px)`; if (neuf) { void c.offsetWidth; c.style.transition = ''; } }
@@ -100,7 +108,7 @@ const plat = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCa
 function palette() {
   if ($('dialog.palette') || $('.entree')) return; const va2 = (x) => () => { location.hash = x; };
   const pages = PAGES.map(([c, nom, i]) => [nom, 'Page', i, va2(`#/${c}`)]);
-  const actions = [['Nouvelle table', 'Créer', 'plus', () => nouvelleTable()], ['Nouvelle requête', 'Créer', 'square-terminal', () => { sessionStorage.sql = ''; location.hash = '#/requetes'; if ($('.editeur')) va(); }], ['Sauvegarder maintenant', 'Agir', 'archive', sauver], [sombre() ? 'Passer en clair' : 'Passer en sombre', 'Agir', sombre() ? 'sun' : 'moon', bascule], ['Copier l’adresse du serveur', 'Agir', 'copy', essaie(async () => { const b = await api('GET', 'branchement'); await navigator.clipboard.writeText(b.adresse); dire('Adresse copiée'); })], ['Sortir', 'Agir', 'log-out', essaie(async () => { await api('POST', 'sortie'); entree(); })]];
+  const actions = [['Nouvelle table', 'Créer', 'plus', () => nouvelleTable()], ['Nouvelle requête', 'Créer', 'square-terminal', () => { retiens(sessionStorage.sql); sessionStorage.sql = ''; location.hash = '#/requetes'; if ($('.editeur')) va(); }], ['Sauvegarder maintenant', 'Agir', 'archive', sauver], [sombre() ? 'Passer en clair' : 'Passer en sombre', 'Agir', sombre() ? 'sun' : 'moon', bascule], ['Copier l’adresse du serveur', 'Agir', 'copy', essaie(async () => { const b = await api('GET', 'branchement'); await navigator.clipboard.writeText(b.adresse); dire('Adresse copiée'); })], ['Sortir', 'Agir', 'log-out', essaie(async () => { await api('POST', 'sortie'); entree(); })]];
   const tables = () => (connues || []).flatMap((t) => [[t.schema === 'public' ? t.nom : `${t.schema}.${t.nom}`, 'Table', 'table-2', va2(`#/tables/${u(t.schema)}/${u(t.nom)}`)]]);
   const colonnes = () => (connues || []).flatMap((t) => t.colonnes.map((c) => [c.nom, `Colonne de ${t.nom}`, 'columns', va2(`#/tables/${u(t.schema)}/${u(t.nom)}`)]));
   let vus = []; let ici = 0; const liste = h('div', { class: 'trouves', role: 'listbox' }); const lance = (x) => { d.close(); x[3](); };
@@ -109,7 +117,7 @@ function palette() {
   const trie = () => {
     const q = plat(champ2.value.trim()); const note = (x) => { const n = plat(x[0]); return n === q ? 0 : n.startsWith(q) ? 1 : n.split(/[\s_.-]/).some((m) => m.startsWith(q)) ? 2 : n.includes(q) ? 3 : 9; };
     vus = q ? [...pages, ...tables(), ...actions, ...colonnes()].map((x, i) => [note(x), i, x]).filter((x) => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 9).map((x) => x[2]) : matchMedia('(max-width:760px)').matches ? [...pages, ...actions] : [...actions.slice(0, 3), ...tables().slice(0, 5), ...pages.slice(0, 4)];
-    liste.replaceChildren(...(vus.length ? vus.map((x, i) => h('button', { type: 'button', role: 'option', onclick: () => lance(x), onpointermove: () => { if (ici !== i) { ici = i; marqueLa(); } } }, ic(x[2]), h('b', null, x[0]), h('small', null, x[1]))) : [h('p', null, 'Rien à ce nom')])); marqueLa();
+    liste.replaceChildren(...(vus.length ? vus.map((x, i) => h('button', { type: 'button', role: 'option', onclick: () => lance(x), onfocus: () => { if (ici !== i) { ici = i; marqueLa(); } }, onpointermove: () => { if (ici !== i) { ici = i; marqueLa(); } } }, ic(x[2]), h('b', null, x[0]), h('small', null, x[1]))) : [h('p', null, 'Rien à ce nom')])); marqueLa();
   };
   const d = h('dialog', { class: 'palette', 'aria-label': 'Chercher partout', onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); }, onkeydown: (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); ici = (ici + (e.key === 'ArrowDown' ? 1 : vus.length - 1)) % Math.max(1, vus.length); marqueLa(); } else if (e.key === 'Enter' && vus[ici]) { e.preventDefault(); lance(vus[ici]); } } }, h('label', null, ic('search'), champ2, h('kbd', null, 'Échap')), liste);
   document.body.append(d); d.showModal(); trie(); apprends().then(trie, () => {});
@@ -131,7 +139,7 @@ const GRAVITE = { urgent: ['triangle-alert', 'u'], attention: ['eye', 'a'], cons
 function veille(v) {
   const l = v.problemes; const forts = l.filter((x) => x.gravite !== 'conseil').length;
   return h('section', { class: 'bloc veille' }, h('h2', null, l.length ? (forts ? `${forts} chose${forts > 1 ? 's' : ''} à régler` : `${l.length} conseil${l.length > 1 ? 's' : ''}`) : 'Rien à signaler'),
-    h('p', { class: 'note' }, v.examine ? `Dernier passage ${depuis(new Date(v.examine))}. ${!v.alerte ? 'Personne n’est prévenu hors d’ici : ajoutez MILLIONS_ALERTE_URL dans le .env' : v.alerte.ok ? 'Les alertes partent aussi dehors' : 'La dernière alerte n’est pas partie : vérifiez MILLIONS_ALERTE_URL'}` : 'Premier passage dans quelques secondes'),
+    h('p', { class: 'note' }, v.examine ? `Dernier passage ${depuis(new Date(v.examine))}. ${!v.alerte ? 'Personne n’est prévenu hors d’ici : ajoutez MILLIONS_ALERTE_URL avec « millions reglages »' : v.alerte.ok ? 'Les alertes partent aussi dehors' : 'La dernière alerte n’est pas partie : vérifiez MILLIONS_ALERTE_URL'}` : 'Premier passage dans quelques secondes'),
     l.map((x) => h('details', { class: `ligne ${GRAVITE[x.gravite][1]}`, 'data-cle': x.cle, open: ouvertes.has(x.cle), ontoggle: (e) => { e.target.open ? ouvertes.add(x.cle) : ouvertes.delete(x.cle); } }, h('summary', null, h('span', { class: 'type' }, ic(GRAVITE[x.gravite][0])), h('b', null, courbe(x.titre)), h('small', null, depuis(x.depuis))), h('p', null, courbe(x.detail)), h('code', null, x.remede))),
     v.journal.length > 0 && h('div', { class: 'journal' }, h('h3', null, 'Dernièrement'), v.journal.map((x) => h('div', null, h('small', null, quand(x.quand)), h('span', null, `${x.quoi === 'réglé' ? 'Réglé : ' : ''}${courbe(x.titre)}`)))));
 }
@@ -148,7 +156,7 @@ async function vue(pose, _, ici) {
     const bas = e.services.filter((s) => !s.ok); const [ent, dec] = e.cout.toFixed(2).split('.'); const a = avant || {}; const v2 = {};
     const phrase = bas.length > 1 ? `${bas.length} services *en panne*` : bas.length ? `${bas[0].nom} *en panne*` : e.alertes.length || e.veille.problemes.some((x) => x.gravite === 'urgent') ? 'À *surveiller*' : 'Tout *roule*';
     const forts = e.veille.problemes.filter((x) => x.gravite !== 'conseil').length;
-    const sous = bas.length ? `${bas.map((s) => s.nom).join(', ')} ne ${bas.length > 1 ? 'répondent' : 'répond'} plus. Sur le serveur : sh run.sh restart` : e.alertes.length ? `${e.alertes.join('. ')}.` : `Les ${e.services.length} services répondent${forts ? `. ${forts} chose${forts > 1 ? 's' : ''} à régler plus bas` : ''}`;
+    const sous = bas.length ? `${bas.map((s) => s.nom).join(', ')} ne ${bas.length > 1 ? 'répondent' : 'répond'} plus. Sur le serveur, tapez : millions` : e.alertes.length ? `${e.alertes.join('. ')}.` : `Les ${e.services.length} services répondent${forts ? `. ${forts} chose${forts > 1 ? 's' : ''} à régler plus bas` : ''}`;
     const glisse = (i, nom, x) => { v2[nom] = x; i.style.transform = `translateX(${(x - 1) * 100}%)`; if (!calme.matches && a[nom] !== x) i.animate([{ transform: `translateX(${((a[nom] ?? 0) - 1) * 100}%)` }, { transform: `translateX(${(x - 1) * 100}%)` }], { duration: 900, easing: 'cubic-bezier(.22,1,.36,1)' }); };
     const n1 = (nom, x, d = 0) => { v2[nom] = x; return compte(h('span', { class: 'n' }), x, (y) => nb(y, d), a[nom] ?? 0); };
     const m = (nom, part, texte) => h('div', { class: 'mesure' }, h('b', null, nom), (() => { const i = h('i'); const x = Math.max(0.03, Math.min(1, part)); glisse(i, nom, x); i.style.background = part > 0.85 ? '#c9291b' : ''; return h('div', { class: 'jauge' }, i); })(), h('span', null, texte));
@@ -160,12 +168,19 @@ async function vue(pose, _, ici) {
         h('div', { class: 'services' }, e.services.map((s) => h('span', { class: `service${s.ok ? '' : ' dort'}` }, ic(SERVICES[s.cle]), s.nom, !s.ok && ' en panne')))), taille(Object.fromEntries(e.services.map((s) => [s.cle, s.ok])))),
       h('section', { class: 'bloc quatre' }, g(e.comptes == null ? '–' : n1('comptes', e.comptes), '', 'Comptes'), g(e.base ? n1('tables', e.base.tables) : '–', '', 'Tables'), g(...poids(e.base?.taille), 'Dans la base'), g(e.base ? nb(e.base.connexions) : '–', e.base ? `/ ${e.base.connexions_max}` : '', 'Connexions')),
       courbe24.noeud, veille(e.veille), h('div', { class: 'cote' },
-      h('section', { class: 'bloc cout' }, h('h2', null, 'Coût du mois'), e.cout ? [h('div', { class: 'chiffre' }, n1('prix', Number(ent)), h('sup', null, `,${dec} €`)), h('div', { class: 'jauge' }, barre), h('p', null, `sur ${nb(e.budget, 2)} € de budget`)] : h('p', null, 'Indiquez MILLIONS_COUT_MENSUEL dans le fichier .env')),
+      h('section', { class: 'bloc cout' }, h('h2', null, 'Coût du mois'), e.cout ? [h('div', { class: 'chiffre' }, n1('prix', Number(ent)), h('sup', null, `,${dec} €`)), h('div', { class: 'jauge' }, barre), h('p', null, `sur ${nb(e.budget, 2)} € de budget`)] : h('p', null, 'Sur le serveur : millions regler MILLIONS_COUT_MENSUEL 17.64')),
       h('section', { class: 'bloc charge' }, h('h2', null, 'Charge du serveur'), m('Mémoire', e.memoire.utilise / e.memoire.total, surGo(e.memoire)), m('Processeur', e.processeur.part, `${nb(e.processeur.part * 100)} % de ${e.processeur.coeurs} cœurs`), e.disque && m('Disque', e.disque.utilise / e.disque.total, surGo(e.disque))),
       h('section', { class: 'bloc sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), bt('Sauvegarder', 'archive', sauver)))));
     avant = v2;
   };
-  if (dernier) await dessine(dernier); mesure(); await dessine(); if (!ici()) return; tic = setInterval(() => { dessine().catch(() => {}); mesure(); }, 10000);
+  if (dernier) await dessine(dernier); mesure(); await dessine(); if (!ici()) return; let rates = 0; let bonne = Date.now();
+  tic = setInterval(() => {
+    if (lit()) return; mesure();
+    dessine().then(() => { rates = 0; bonne = Date.now(); }, (e) => {
+      if (e.muet || !ici() || ++rates < 2) return; // un raté isolé ne veut rien dire
+      avant = null; $('.scene').classList.add('muette'); $('.scene .phrase').replaceChildren(...bel('Plus de *réponse*')); $('.scene .sous').textContent = `Le serveur s’est tu, ou votre connexion est coupée. Dernières nouvelles ${depuis(bonne)}, nouvel essai toutes les 10 secondes`;
+    });
+  }, 10000);
 }
 const sauver = essaie(async () => { await api('POST', 'sauvegardes'); dire('Sauvegarde lancée'); });
 
@@ -205,7 +220,7 @@ async function pageTables(pose, [schema, nom]) {
     const l = await api('GET', 'modeles');
     const d = fenetre('Partir d’un modèle', h('div', { class: 'modeles' }, l.map((x) => h('section', null, h('h3', null, x.nom), h('p', null, x.texte), h('div', { class: 'boutons' },
       bt(x.pose ? 'En place' : 'Créer', x.pose ? 'check' : 'plus', essaie(async () => { await api('POST', `modeles/${x.cle}`); d.close(); dire(`${x.nom} : tables créées`); location.hash = `#/tables/public/${x.tables[0]}`; va(); }), x.pose ? 'gris' : 'noir'),
-      bt('Voir le SQL', 'eye', () => { sessionStorage.sql = x.sql; d.close(); location.hash = '#/requetes'; }, 'gris'))))), { valider: 'Fermer', action: async () => {} });
+      bt('Voir le SQL', 'eye', () => { retiens(sessionStorage.sql); sessionStorage.sql = x.sql; d.close(); location.hash = '#/requetes'; }, 'gris'))))), { valider: 'Fermer', action: async () => {} });
     d.classList.add('large'); for (const [i, x] of l.entries()) if (x.pose) d.querySelectorAll('.modeles .bt:first-child')[i].disabled = true;
   }), 'gris');
   if (!t.length) { pose(tete('Tables', modele, creer), h('div', { class: 'bloc' }, vide('Pas encore de table', 'Créez la première, ou venez avec les vôtres, page Transfert'))); return; }
@@ -214,7 +229,7 @@ async function pageTables(pose, [schema, nom]) {
   const menu = h('div', { class: 'bloc menu' }, t.map((x) => h('button', { type: 'button', 'aria-current': x === active ? 'true' : null, onclick: () => { location.hash = `#/tables/${u(x.schema)}/${u(x.nom)}`; } }, h('span', null, x.schema === 'public' ? x.nom : `${x.schema}.${x.nom}`), h('small', null, poidsT(x.taille)))));
   pose(tete('Tables', modele, creer), h('div', { class: 'deux' }, menu, zone));
   const la = $('[aria-current]', menu); menu.scrollTo({ left: la.offsetLeft - menu.offsetLeft - 60, top: la.offsetTop - menu.offsetTop - 80 });
-  await grille(zone, active);
+  await grille(zone, active).catch((e) => { if (!e.muet) zone.replaceChildren(h('div', { class: 'erreur' }, e.message)); }); // une table illisible ne cache pas les autres
 }
 function etatAcces(t) {
   if (!t.api) return ['Fermée à l’API', 'lock', ''];
@@ -224,14 +239,15 @@ function etatAcces(t) {
 async function grille(zone, { schema, nom }) {
   const s = { page: 0, tri: '', sens: 'asc', colonne: '', texte: '' }; const base = `tables/${u(schema)}/${u(nom)}`; let vueStructure = false; zone.replaceChildren(squelette());
   const charge = async () => {
-    const t = await api('GET', `${base}?${new URLSearchParams(s)}`); s.colonne ||= (t.colonnes.find((c) => /text|char/.test(c.type)) || t.colonnes[0])?.nom || '';
+    const t = await api('GET', `${base}?${new URLSearchParams(s)}`); if (!t.lignes.length && s.page > 0) { s.page = Math.max(0, Math.min(s.page, Math.ceil(t.total / t.par)) - 1); return charge(); } // la dernière ligne de la dernière page vient d'être supprimée
+    s.colonne ||= (t.colonnes.find((c) => /text|char/.test(c.type)) || t.colonnes[0])?.nom || '';
     const [mot, icone, ton] = etatAcces(t); const cle = t.colonnes.some((c) => c.cle);
     const recharge = essaie(charge);
-    const fiche = (l) => tiroir(l ? 'Modifier la ligne' : 'Ajouter une ligne', t.colonnes.filter((c) => !c.auto || l).map((c) => {
+    const fiche = (l) => { const d = tiroir(l ? 'Modifier la ligne' : 'Ajouter une ligne', t.colonnes.filter((c) => !c.auto || l).map((c) => {
       const v = l ? l[t.colonnes.indexOf(c)] : null; const trop = v !== null && v.length > t.long;
-      const facultatif = c.defaut ? `vide = ${c.defaut.slice(0, 32)}` : c.obligatoire ? '' : 'vide = null';
+      const facultatif = l ? (c.obligatoire ? '' : 'vide = null') : c.defaut ? `vide = ${c.defaut.slice(0, 32)}` : c.obligatoire ? '' : 'vide = null';
       if (c.type === 'boolean') return h('label', { class: 'c' }, h('span', null, c.nom, h('small', null, c.type)), h('select', { class: 'champ', name: c.nom }, [['', facultatif || 'choisir'], ['true', 'oui'], ['false', 'non']].map(([a, b]) => h('option', { value: a, selected: v === a }, b))));
-      if (/json|text/.test(c.type) && !trop) return h('label', { class: 'c' }, h('span', null, c.nom, h('small', null, c.type)), h('textarea', { class: 'champ', name: c.nom, rows: '2', placeholder: facultatif }, v ?? ''));
+      if (/json|text|char/.test(c.type) && !trop) return h('label', { class: 'c' }, h('span', null, c.nom, h('small', null, c.type)), h('textarea', { class: 'champ', name: c.nom, rows: '2', placeholder: facultatif }, v ?? ''));
       return champ(c.nom, c.nom, { value: trop ? 'Trop long : passez par les requêtes' : v ?? '', placeholder: facultatif, disabled: c.auto || trop }, c.type);
     }), {
       valider: l ? 'Enregistrer' : 'Ajouter',
@@ -239,21 +255,23 @@ async function grille(zone, { schema, nom }) {
       action: async (f) => {
         const valeurs = {};
         for (const c of t.colonnes) {
-          if (!f.has(c.nom)) continue; const v = f.get(c.nom).replace(/\r\n/g, '\n'); const avant = l ? l[t.colonnes.indexOf(c)] : null;
-          if (l ? v !== (avant ?? '') : v !== '') valeurs[c.nom] = v === '' && !(l && avant !== null && /text|char/.test(c.type) && c.obligatoire) ? null : v;
+          if (!f.has(c.nom)) continue; const v = d.querySelector('form').elements.namedItem(c.nom).value; const avant = l ? l[t.colonnes.indexOf(c)] : null;
+          if (l ? v !== depart[c.nom] : v !== '') valeurs[c.nom] = v === '' && !(l && avant !== null && /text|char/.test(c.type) && c.obligatoire) ? null : v;
         }
         if (l && !Object.keys(valeurs).length) return;
         await api(l ? 'PATCH' : 'POST', base, { valeurs, cle: l && cleDe(l) }); dire(l ? 'Ligne modifiée' : 'Ligne ajoutée'); await charge();
       },
     });
+    // Seuls les champs touchés partent : le navigateur réécrit les retours à la ligne, sans qu'on ait rien changé.
+    const depart = Object.fromEntries([...d.querySelector('form').elements].filter((x) => x.name).map((x) => [x.name, x.value])); return d; };
     const cleDe = (l) => Object.fromEntries(t.colonnes.map((c, i) => [c, i]).filter(([c]) => c.cle).map(([c, i]) => [c.nom, l[i]]));
     const acces = () => (t.api
       ? confirme(`Fermer ${nom} à l’API ?`, 'Vos sites ne pourront plus lire ni écrire dans cette table. La clé secrète du serveur garde son accès.', 'Fermer', async () => { await api('POST', `acces/${u(schema)}/${u(nom)}`, { ouvrir: false }); await charge(); })
       : fenetre(`Ouvrir ${nom} à l’API ?`, h('p', null, 'La protection ligne par ligne est activée en même temps : tant que vous n’écrivez pas de règle, personne ne voit rien.'), { valider: 'Ouvrir', action: async () => { await api('POST', `acces/${u(schema)}/${u(nom)}`, { ouvrir: true }); await charge(); } }));
     const onglets = () => h('div', { class: 'onglets page', role: 'group', 'aria-label': 'Affichage' }, [['Données', false], ['Structure', true]].map(([mot2, x]) => h('button', { type: 'button', 'aria-pressed': String(vueStructure === x), onclick: () => { vueStructure = x; recharge(); } }, mot2)));
     const exporte = essaie(async () => {
-      const tout = []; const pages = Math.min(200, Math.ceil(t.total / t.par)); // dix mille lignes au plus : au-delà, une sauvegarde est faite pour ça
-      for (let i = 0; i < pages; i++) { if (i % 5 === 0 && pages > 5) dire(`Export : ${nb(i * t.par)} lignes sur ${nb(t.total)}`); tout.push(...(await api('GET', `${base}?${new URLSearchParams({ ...s, page: i })}`)).lignes); }
+      const fige = { ...s }; const tout = []; const pages = Math.min(200, Math.ceil(t.total / t.par)); // dix mille lignes au plus : au-delà, une sauvegarde est faite pour ça
+      for (let i = 0; i < pages; i++) { if (i % 5 === 0 && pages > 5) dire(`Export : ${nb(i * t.par)} lignes sur ${nb(t.total)}`); tout.push(...(await api('GET', `${base}?${new URLSearchParams({ ...fige, page: i })}`)).lignes); }
       const coupes = tout.some((l) => l.some((v) => v !== null && v.length > t.long)); csv(nom, t.colonnes.map((c) => c.nom), tout);
       dire(`${nb(tout.length)} lignes exportées${t.total > tout.length ? ` sur ${nb(t.total)}` : ''}${coupes ? `. Les textes de plus de ${nb(t.long)} caractères sont coupés` : ''}`);
     });
@@ -286,6 +304,7 @@ const PRETES = [
   ['Tables lues sans index', "select relname as table_, seq_scan as lectures_completes, idx_scan as par_index, n_live_tup as lignes\nfrom pg_stat_user_tables\nwhere seq_scan > coalesce(idx_scan, 0)\norder by seq_tup_read desc\nlimit 20;"],
 ];
 const recentes = () => { try { return JSON.parse(localStorage.getItem('requetes') || '[]'); } catch { return []; } };
+const retiens = (sql) => { if (sql?.trim()) localStorage.setItem('requetes', JSON.stringify([sql, ...recentes().filter((x) => x !== sql)].slice(0, 15))); };
 async function requetes(pose) {
   const zone = h('div', { class: 'resultat' }); if (!connues) apprends().catch(() => {});
   const ecrit = h('input', { type: 'checkbox', role: 'switch' }); ecrit.checked = sessionStorage.ecriture === '1'; delete sessionStorage.ecriture;
@@ -302,14 +321,14 @@ async function requetes(pose) {
     const decalage = choisi.trim() ? t.selectionStart : 0; const patience = setTimeout(() => zone.replaceChildren(squelette()), 200);
     try {
       const r = await api('POST', 'requete', { sql, ecriture: ecrit.checked }); clearTimeout(patience); zone.replaceChildren(h('div', { class: 'bloc grille' }, resultat(r))); if (r.commande && !/SELECT/.test(r.commande)) apprends().catch(() => {});
-      localStorage.setItem('requetes', JSON.stringify([sql, ...recentes().filter((x) => x !== sql)].slice(0, 15))); liste();
+      retiens(sql); liste();
     } catch (e) {
       clearTimeout(patience); if (e.muet) return; zone.replaceChildren(h('div', { class: 'erreur', role: 'alert' }, e.message));
       if (e.position) { t.focus(); t.setSelectionRange(decalage + e.position - 1, decalage + e.position + 5); }
     } finally { lancer.disabled = false; }
   }, 'noir');
   lancer.append(h('kbd', null, TOUCHE.replace('K', '↵')));
-  const ed = editeur({ valeur: sessionStorage.sql || '', tables: () => connues || [], lancer: () => lancer.click() }); const cote = h('aside', { class: 'bloc menu pretes' });
+  const ed = editeur({ valeur: sessionStorage.sql || '', tables: () => connues || [], lancer: () => lancer.click() }); ed.texte.addEventListener('input', () => { sessionStorage.sql = ed.texte.value; }); const cote = h('aside', { class: 'bloc menu pretes' });
   const liste = () => { const r = recentes(); cote.replaceChildren(...[h('h3', null, 'Prêtes à lancer'), PRETES.map(([n, q]) => h('button', { type: 'button', onclick: () => ed.mets(q) }, ic('star'), h('span', null, n))), r.length > 0 && h('h3', null, 'Récentes', rond('Oublier les requêtes récentes', 'trash-2', () => { localStorage.removeItem('requetes'); liste(); }, 'nu')), r.map((q) => h('button', { type: 'button', title: q.slice(0, 400), onclick: () => ed.mets(q) }, ic('clock'), h('span', { class: 'mono' }, q.replace(/\s+/g, ' ').slice(0, 80))))].flat().filter(Boolean)); };
   liste(); pose(tete('Requêtes'), h('div', { class: 'deux sql' }, cote, h('div', null, h('div', { class: 'console' }, ed.noeud, h('div', { class: 'barre' }, h('label', { class: 'bascule' }, ecrit, 'Autoriser l’écriture'), lancer)), zone)));
   ed.texte.focus();
@@ -345,13 +364,18 @@ async function fichiers(pose, [seau, ...dossier], ici) {
   const { adresse } = await api('GET', 'branchement');
   const choix = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => envoie([...choix.files]) });
   const zone = h('div', { class: 'bloc liste', ondragover: (e) => { e.preventDefault(); zone.classList.add('depot'); }, ondragleave: () => zone.classList.remove('depot'), ondrop: (e) => { e.preventDefault(); zone.classList.remove('depot'); envoie([...e.dataTransfer.files]); } });
-  const envoie = essaie(async (liste) => { for (const [i, f] of liste.entries()) { dire(`Envoi ${i + 1} sur ${liste.length} : ${f.name}`); await api('POST', `fichiers/${u(b.nom)}?chemin=${u([...dossier, f.name].join('/'))}`, f); } dire(`${liste.length} fichier${liste.length > 1 ? 's envoyés' : ' envoyé'}`); await charge(); });
+  const envoie = essaie(async (liste) => { const rates = [];
+    for (const [i, f] of liste.entries()) { dire(`Envoi ${i + 1} sur ${liste.length} : ${f.name}`); try { await api('POST', `fichiers/${u(b.nom)}?chemin=${u([...dossier, f.name].join('/'))}`, f); } catch (e) { if (e.muet) throw e; rates.push(`${f.name} : ${e.message}`); } }
+    choix.value = ''; const bons = liste.length - rates.length; if (bons) dire(`${bons} fichier${bons > 1 ? 's envoyés' : ' envoyé'}`); await charge();
+    if (rates.length) fenetre(`${rates.length} fichier${rates.length > 1 ? 's n’ont' : ' n’a'} pas pu partir`, h('pre', null, rates.join('\n')), { valider: 'Fermer', action: async () => {} });
+  });
+  let page = 0;
   async function charge() {
-    const l = await api('GET', `fichiers/${u(b.nom)}?dans=${u(dans)}`); if (!ici()) return;
+    const { liste: l, suite } = await api('GET', `fichiers/${u(b.nom)}?dans=${u(dans)}&page=${page}`); if (!ici()) return; if (!l.length && page > 0) { page--; return charge(); }
     zone.replaceChildren(...[dossier.length > 0 && h('div', { class: 'fil' }, [b.nom, ...dossier].map((x, i) => [i > 0 && ic('chevron-right'), h('button', { type: 'button', onclick: () => { location.hash = lien(dossier.slice(0, i)); } }, x)])),
       ...(l.length ? l.map((f) => { const p = [...dossier, f.nom]; const pub = `${adresse}/storage/v1/object/public/${[b.nom, ...p].map(u).join('/')}`; return h('div', { class: 'ligne' }, h('span', { class: `type${f.dossier ? ' d' : ''}` }, ic(f.dossier ? 'folder' : 'file')),
         f.dossier ? h('button', { type: 'button', class: 'qui', onclick: () => { location.hash = lien(p); } }, h('b', null, f.nom), h('small', null, 'Dossier')) : h('div', { class: 'qui' }, h('b', null, f.nom), h('small', null, `${poidsT(f.taille)}, ${quand(f.date)}`)),
-        !f.dossier && b.public && rond('Copier le lien', 'copy', copie(pub)), !f.dossier && rond('Supprimer', 'trash-2', () => confirme(`Supprimer ${f.nom} ?`, 'Le fichier est effacé pour de bon. Les pages qui l’utilisent ne le trouveront plus.', 'Supprimer', async () => { await api('DELETE', `fichiers/${u(b.nom)}?chemin=${u(p.join('/'))}`); dire('Fichier supprimé'); await charge(); }))); }) : [vide('Rien ici', 'Glissez vos fichiers dans ce cadre')])].filter(Boolean));
+        !f.dossier && b.public && rond('Copier le lien', 'copy', copie(pub)), !f.dossier && rond('Supprimer', 'trash-2', () => confirme(`Supprimer ${f.nom} ?`, 'Le fichier est effacé pour de bon. Les pages qui l’utilisent ne le trouveront plus.', 'Supprimer', async () => { await api('DELETE', `fichiers/${u(b.nom)}?chemin=${u(p.join('/'))}`); dire('Fichier supprimé'); await charge(); }))); }) : [vide('Rien ici', 'Glissez vos fichiers dans ce cadre')]), (suite || page > 0) && h('div', { class: 'pied' }, `Page ${page + 1}`, h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page précédente', disabled: !page, onclick: () => { page--; essaie(charge)(); } }, ic('chevron-left')), h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page suivante', disabled: !suite, onclick: () => { page++; essaie(charge)(); } }, ic('chevron-right'))))].filter(Boolean));
   }
   pose(tete('Fichiers', nouveau, bt('Envoyer', 'upload', () => choix.click(), 'noir')), choix, h('div', { class: 'seaux' }, seaux.map((x) => h('button', { type: 'button', class: 'bt', 'aria-current': x === b ? 'true' : null, onclick: () => { location.hash = `#/fichiers/${u(x.nom)}`; } }, ic(x.public ? 'lock-open' : 'lock'), x.nom))), zone);
   await charge();
@@ -359,15 +383,16 @@ async function fichiers(pose, [seau, ...dossier], ici) {
 
 /* ---------- sauvegardes ---------- */
 async function sauvegardes(pose, _, ici) {
-  const zone = h('div'); let avant = false;
+  const zone = h('div'); let avant = false; let montre = '';
   const go = bt('Sauvegarder maintenant', 'archive', essaie(async () => { await api('POST', 'sauvegardes'); await charge(); }), 'noir');
   async function charge() {
     const r = await api('GET', 'sauvegardes'); if (!ici()) return;
     go.disabled = r.enCours; if (avant && !r.enCours && !r.erreur) dire('Sauvegarde terminée'); avant = r.enCours;
-    zone.replaceChildren(...[r.erreur && h('div', { class: 'erreur' }, r.erreur), h('div', { class: 'bloc liste' }, r.enCours && h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic('refresh-cw')), h('div', { class: 'qui' }, h('b', null, 'Sauvegarde en cours'), h('small', null, 'Vous pouvez quitter cette page'))),
-      r.liste.map((s) => h('div', { class: 'ligne' }, h('span', { class: 'type' }, ic('archive')), h('div', { class: 'qui' }, h('b', null, quand(s.date)), h('small', null, `${poidsT(s.taille)}, ${depuis(s.date)}`)), h('a', { class: 'bt rond gris', href: `/api/sauvegardes/${u(s.nom)}`, download: s.nom, 'aria-label': 'Télécharger', title: 'Télécharger' }, ic('download')))), !r.liste.length && !r.enCours && vide('Aucune sauvegarde', 'La première part dans quelques minutes, ou tout de suite avec le bouton'))].filter(Boolean));
+    const c = JSON.stringify([r, Math.floor(Date.now() / 60000)]); if (c === montre) return; montre = c; // rien de neuf : on ne touche pas à la page
+    garde(zone, () => zone.replaceChildren(...[r.erreur && h('div', { class: 'erreur' }, r.erreur), h('div', { class: 'bloc liste' }, r.enCours && h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic('refresh-cw')), h('div', { class: 'qui' }, h('b', null, 'Sauvegarde en cours'), h('small', null, 'Vous pouvez quitter cette page'))),
+      r.liste.map((s) => h('div', { class: 'ligne' }, h('span', { class: 'type' }, ic('archive')), h('div', { class: 'qui' }, h('b', null, quand(s.date)), h('small', null, `${poidsT(s.taille)}, ${depuis(s.date)}`)), h('a', { class: 'bt rond gris', href: `/api/sauvegardes/${u(s.nom)}`, download: s.nom, 'aria-label': 'Télécharger', title: 'Télécharger' }, ic('download')))), !r.liste.length && !r.enCours && vide('Aucune sauvegarde', 'La première part dans quelques minutes, ou tout de suite avec le bouton'))].filter(Boolean)));
   }
-  await charge(); pose(tete('Sauvegardes', go), zone); tic = setInterval(() => charge().catch(() => {}), 4000);
+  await charge(); if (!ici()) return; pose(tete('Sauvegardes', go), zone); tic = setInterval(() => charge().catch(() => {}), 4000);
 }
 
 /* ---------- transfert ---------- */
@@ -396,7 +421,7 @@ async function transfert(pose, _, ici) {
   };
   const bilan = (e) => {
     const lues = e.tables.reduce((a, t) => a + t.lues, 0); const soucis = e.tables.filter((t) => t.absentes || t.note); const f = e.fichiers || {}; const mauvais = e.etape === 'erreur';
-    const pbF = f.etat === 'rate' ? `Fichiers non copiés : ${f.message}` : f.etat === 'coupe' ? 'Copie des fichiers interrompue, relancez le transfert' : f.rates?.length ? `${f.rates.length} fichiers ratés, relancez le transfert` : '';
+    const nbF = f.ratesEnTout ?? f.rates?.length; const pbF = f.etat === 'rate' ? `Fichiers non copiés : ${f.message}` : f.etat === 'coupe' ? 'Copie des fichiers interrompue, relancez le transfert' : nbF ? `${nb(nbF)} fichier${nbF > 1 ? 's ratés' : ' raté'}, relancez le transfert` : '';
     return [h('section', { class: `recu${mauvais || soucis.length || pbF ? ' reste' : ''}` }, h('h2', null, mauvais ? 'Transfert arrêté' : soucis.length || pbF ? 'Presque tout est là' : 'Tout est là'), h('p', null, mauvais ? e.message : `${nb(lues)} lignes dans ${nb(e.tables.length)} tables${f.etat === 'fini' ? `, ${nb(f.total)} fichiers` : ''}`)),
       pbF && h('div', { class: 'erreur' }, pbF, f.rates?.length ? h('pre', null, f.rates.slice(0, 20).join('\n')) : null),
       soucis.length > 0 && h('div', { class: 'bloc liste' }, soucis.map((t) => h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic('table-2')), h('div', { class: 'qui' }, h('b', null, t.nom), h('small', null, [t.note, t.absentes > 0 && `${nb(t.absentes)} lignes sur ${nb(t.lues)} n’ont pas pu entrer, une autre ligne d’ici a déjà cette valeur`].filter(Boolean).join('. ')))))),
@@ -404,26 +429,27 @@ async function transfert(pose, _, ici) {
   };
   /** Le doublon tourne : de quand date la copie, et ce qui diffère. */
   const suivi = (d) => {
-    const x = d.dernier; const l = x?.tables || []; const ecarts = l.filter((t) => t.absentes || t.note); const plus = l.filter((t) => t.plus && !t.note && !t.absentes); const rate = x && !x.ok; const lignes = l.reduce((a, t) => a + t.lues, 0);
-    const titre = !x ? 'Premier passage en cours' : rate ? 'Dernier passage raté' : ecarts.length ? 'Presque pareil' : 'Pareil des deux côtés';
+    const x = d.dernier; const l = x?.tables || []; const ecarts = l.filter((t) => t.absentes || t.note); const plus = l.filter((t) => t.plus && !t.note && !t.absentes); const rate = x && !x.ok; const sansF = x?.ok && x.fichiersOk === false; const lignes = l.reduce((a, t) => a + t.lues, 0);
+    const titre = !x ? 'Premier passage en cours' : rate ? 'Dernier passage raté' : ecarts.length || sansF ? 'Presque pareil' : plus.length ? 'Tout Supabase est ici' : 'Pareil des deux côtés';
     const rang = (t, texte) => h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic('table-2')), h('div', { class: 'qui' }, h('b', null, t.nom), h('small', null, texte)));
-    return [h('div', { class: 'pile' }, h('section', { class: `recu${rate || ecarts.length ? ' reste' : ''}` }, h('h2', null, titre), h('p', null, rate ? x.message : x ? `${nb(lignes)} lignes comparées dans ${nb(l.length)} tables, ${depuis(d.dernierBon)}` : 'Le résultat s’affichera ici'),
+    return [h('div', { class: 'pile' }, h('section', { class: `recu${rate || ecarts.length || sansF ? ' reste' : ''}` }, h('h2', null, titre), h('p', null, rate ? x.message : x ? `${nb(lignes)} lignes comparées dans ${nb(l.length)} tables, ${depuis(d.dernierBon)}${plus.length ? '. Des lignes existent seulement ici, elles sont listées plus bas' : ''}${x.fichiersOk === null ? '. Les fichiers ne sont pas suivis : il manque la clé secrète' : ''}` : 'Le résultat s’affichera ici'),
       h('div', { class: 'boutons' }, bt(d.enCours ? 'Passage en cours' : 'Rattraper maintenant', 'refresh-cw', essaie(async () => { await api('POST', 'doublon/maintenant'); await charge(); }), 'noir', { disabled: d.enCours }), bt('Arrêter', 'x', () => confirme('Arrêter le doublon ?', 'Tout ce qui est déjà copié reste ici. Supabase ne change pas. L’accès à Supabase est oublié : il faudra le recoller pour recommencer', 'Arrêter', async () => { await api('DELETE', 'doublon'); montre = ''; await charge(); }), 'gris'))),
     x?.ok && x.message && h('div', { class: 'erreur' }, x.message),
     ecarts.length > 0 && h('div', { class: 'bloc liste' }, ecarts.map((t) => rang(t, [t.note, t.absentes > 0 && `${nb(t.absentes)} lignes sur ${nb(t.lues)} n’ont pas pu entrer, une autre ligne d’ici a déjà cette valeur`].filter(Boolean).join('. ')))),
+    x?.remarques?.length > 0 && h('div', { class: 'bloc' }, h('h2', null, 'À regarder'), h('pre', null, x.remarques.join('\n'))),
     h('div', { class: 'etapes' }, h('section', { class: 'bloc' }, h('h2', null, 'Les derniers passages'), d.historique.length ? h('ul', { class: 'passages' }, d.historique.slice(0, 12).map((p) => h('li', { class: p.ok ? '' : 'rate' }, h('span', null, quand(p.quand)), h('b', null, !p.ok ? 'Raté' : p.recues || p.fichiers ? `${nb(p.recues)} ligne${p.recues > 1 ? 's' : ''}${p.fichiers ? `, ${nb(p.fichiers)} fichier${p.fichiers > 1 ? 's' : ''}` : ''}` : 'Rien de neuf')))) : h('p', null, 'Aucun pour l’instant')),
       h('div', { class: 'pile' }, plus.length > 0 && h('section', { class: 'bloc' }, h('h2', null, 'En plus ici'), h('p', null, 'Ces lignes n’existent pas, ou plus, sur Supabase. Millions les garde'), h('ul', { class: 'passages' }, plus.slice(0, 12).map((t) => h('li', null, h('span', null, t.nom), h('b', null, `${nb(t.plus)} ligne${t.plus > 1 ? 's' : ''}`))))),
         h('section', { class: 'bloc' }, h('h2', null, RYTHMES.find((y) => y[0] === d.minutes)[1]), h('p', null, `${d.enCours ? 'Un passage tourne en ce moment' : `Prochain passage : ${quand(d.prochain)}`}. Seules les lignes changées sont lues, pour ne pas user votre trafic Supabase`), h('h2', null, 'Avant de basculer un site'), h('p', null, 'Rattrapez une dernière fois, vérifiez que c’est pareil, puis arrêtez le doublon. Sinon, Supabase écraserait ce que le site écrit ici')))))];
   };
   async function charge() {
     const d = await api('GET', 'doublon'); if (!ici()) return;
-    if (d.actif && (d.dernier || !d.enCours)) { const c = JSON.stringify([d.enCours, d.dernier?.fin, Math.floor(Date.now() / 60000)]); if (c === montre) return; montre = c; pose(tete('Transfert'), suivi(d)); return; }
+    if (d.actif && (d.dernier || !d.enCours)) { if (montre && lit()) return; const c = JSON.stringify([d.enCours, d.dernier?.fin, Math.floor(Date.now() / 60000)]); if (c === montre) return; montre = c; pose(tete('Transfert'), suivi(d)); return; }
     const e = await api('GET', 'transfert'); if (!ici()) return; const cle = e.enCours ? JSON.stringify(e) : `fini${e.etape}`; if (cle === montre) return; const neuf = !montre.startsWith('{') || !e.enCours; montre = cle;
     if (e.enCours) { const s = avance(e); if (!neuf) { $('.scene .sous').textContent = s.querySelector('.sous').textContent; if ($('.pas')?.innerText !== s.querySelector('.pas').innerText || $('.marche')?.textContent !== s.querySelector('.marche').textContent) $('.pas').replaceWith(s.querySelector('.pas')); return; } pose(tete('Transfert'), s); return; }
     pose(tete('Transfert'), e.etape && !d.dernierBon && h('div', { class: 'pile bilan' }, bilan(e)), h('div', { class: 'etapes' }, formulaire(), h('div', { class: 'pile' }, h('section', { class: 'arrive' }, h('h2', null, bel(e.etape ? 'Encore *une fois ?*' : 'Venez *avec tout*')), h('p', null, e.etape ? 'Relancez quand vous voulez : seuls les ajouts et les changements arrivent, rien n’est doublé' : 'Tables, données, règles, fonctions SQL, comptes avec leurs mots de passe, et fichiers'), diamant()),
       h('section', { class: 'bloc' }, h('h2', null, 'Rien ne se perd'), h('p', null, 'Supabase est seulement lu. Ici, on ajoute et on met à jour, et on n’efface que si vous le demandez. Une sauvegarde part avant de commencer'), h('h2', null, 'À refaire à la main'), h('p', null, 'Les Edge Functions, la connexion avec Google ou GitHub, les tâches planifiées et les secrets du Vault')))));
   }
-  await charge(); tic = setInterval(() => charge().catch(() => {}), 1500);
+  await charge(); if (ici()) tic = setInterval(() => charge().catch(() => {}), 1500);
 }
 
 /* ---------- commandes ---------- */
@@ -431,11 +457,12 @@ async function pageCommandes(pose, _, ici) {
   const lire = async () => { const r = await api('GET', 'commandes'); if (ici()) montre(r); };
   const nouvelle = () => fenetre('Nouvelle commande', [champ('nom', 'Nom', { required: true, placeholder: 'ventes-du-jour', spellcheck: 'false' }), champ('description', 'Ce qu’elle montre', { required: true, maxlength: '200', placeholder: 'Les ventes d’aujourd’hui, par produit' }),
     h('label', { class: 'c' }, h('span', null, 'Requête', h('small', null, 'lecture seule, $1 pour une valeur demandée')), h('textarea', { class: 'champ code', name: 'sql', rows: '6', required: true, spellcheck: 'false', placeholder: 'select produit, count(*) from ventes where jour = current_date group by 1' }))], { valider: 'Essayer et garder', action: async (f) => { await api('POST', 'commandes', Object.fromEntries(f)); dire('Commande ajoutée'); await lire(); } });
-  const resultat = (c, r) => { const cols = Object.keys(r.lignes[0] || {}); const d = h('dialog', { class: 'large', 'aria-label': c.nom, onclose: () => d.remove() }, h('h2', null, c.nom), h('p', null, c.description), cols.length ? h('div', { class: 'defile', tabindex: '0' }, h('table', null, h('thead', null, h('tr', null, cols.map((x) => h('th', null, h('span', null, x.replaceAll('_', ' ')))))), h('tbody', null, r.lignes.map((l) => h('tr', null, cols.map((x) => h('td', { class: l[x] === null ? 'nul' : '' }, l[x] === null ? '–' : String(l[x]).slice(0, 200)))))))) : vide('Rien à montrer', 'La commande marche, mais ne trouve aucune ligne'), h('div', { class: 'boutons' }, h('button', { type: 'button', class: 'bt noir', onclick: () => d.close() }, 'Fermer'))); document.body.append(d); d.showModal(); };
+  const resultat = (c, r) => { const cols = Object.keys(r.lignes[0] || {}); const d = h('dialog', { class: 'large', 'aria-label': c.nom, onclose: () => d.remove() }, h('h2', null, c.nom), h('p', null, `${c.description}${r.total > r.lignes.length ? `. Les ${r.lignes.length} premières lignes sur ${nb(r.total)}` : ''}`), cols.length ? h('div', { class: 'defile', tabindex: '0' }, h('table', null, h('thead', null, h('tr', null, cols.map((x) => h('th', null, h('span', null, x.replaceAll('_', ' ')))))), h('tbody', null, r.lignes.map((l) => h('tr', null, cols.map((x) => h('td', { class: l[x] === null ? 'nul' : '' }, l[x] === null ? '–' : String(l[x]).slice(0, 200)))))))) : vide('Rien à montrer', 'La commande marche, mais ne trouve aucune ligne'), h('div', { class: 'boutons' }, h('button', { type: 'button', class: 'bt noir', onclick: () => d.close() }, 'Fermer'))); document.body.append(d); d.showModal(); };
   const lance = (c) => (c.valeur ? fenetre(c.nom, champ('valeur', c.description, { required: true }), { valider: 'Lancer', action: async (f) => { const r = await api('POST', `commandes/${u(c.nom)}`, { valeur: f.get('valeur') }); setTimeout(() => resultat(c, r)); } }) : essaie(async () => resultat(c, await api('POST', `commandes/${u(c.nom)}`, {})))());
-  const rang = (c) => h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic(c.prete ? 'zap' : 'star')), h('div', { class: 'qui' }, h('b', null, c.nom), h('small', null, c.description)), rond(`Copier pour Claude : ${c.nom}`, 'copy', copie(`/mcp__millions__${c.nom}`)), rond(`Lancer ${c.nom}`, 'play', () => lance(c)), !c.prete && rond(`Retirer ${c.nom}`, 'trash-2', () => confirme('Retirer cette commande ?', `« ${c.nom} » disparaît d’ici et de Claude. Vos données ne changent pas`, 'Retirer', async () => { await api('DELETE', `commandes/${u(c.nom)}`); await lire(); })));
-  const montre = (r) => { const m = r.commandes.filter((c) => !c.prete); pose(tete('Commandes', bt('Nouvelle', 'plus', nouvelle, 'noir')), h('div', { class: 'etapes' }, h('div', { class: 'pile' }, m.length > 0 && h('section', { class: 'bloc liste' }, m.map(rang)), h('section', { class: 'bloc liste' }, r.commandes.filter((c) => c.prete).map(rang))),
-    h('section', { class: 'arrive' }, h('h2', null, bel('Un mot, *la réponse*')), h('p', null, r.mcp ? 'Dans Claude, tapez / puis millions : vos commandes sont là. Une nouvelle arrive dès que Claude redémarre' : 'L’accès de Claude est coupé. Ajoutez MILLIONS_MCP_JETON dans le fichier .env pour l’ouvrir'), h('p', null, 'Vous pouvez aussi lui dire : « ajoute une commande qui me donne les ventes du jour ». Il écrit la requête, l’essaie et la garde'), h('p', null, 'Aucune commande ne peut modifier la base')))); };
+  let marche = true; // l'accès en lecture est ouvert
+  const rang = (c) => h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic(c.prete ? 'zap' : 'star')), h('div', { class: 'qui' }, h('b', null, c.nom), h('small', null, c.description)), marche && rond(`Copier pour Claude : ${c.nom}`, 'copy', copie(`/mcp__millions__${c.nom}`)), marche && rond(`Lancer ${c.nom}`, 'play', () => lance(c)), !c.prete && rond(`Retirer ${c.nom}`, 'trash-2', () => confirme('Retirer cette commande ?', `« ${c.nom} » disparaît d’ici et de Claude. Vos données ne changent pas`, 'Retirer', async () => { await api('DELETE', `commandes/${u(c.nom)}`); await lire(); })));
+  const montre = (r) => { marche = r.mcp; const m = r.commandes.filter((c) => !c.prete); pose(tete('Commandes', r.mcp && bt('Nouvelle', 'plus', nouvelle, 'noir')), h('div', { class: 'etapes' }, h('div', { class: 'pile' }, m.length > 0 && h('section', { class: 'bloc liste' }, m.map(rang)), h('section', { class: 'bloc liste' }, r.commandes.filter((c) => c.prete).map(rang))),
+    h('section', { class: 'arrive' }, h('h2', null, bel('Un mot, *la réponse*')), h('p', null, r.mcp ? 'Dans Claude, tapez / puis millions : vos commandes sont là. Une nouvelle arrive dès que Claude redémarre' : 'L’accès de Claude est coupé, et les commandes avec. Pour l’ouvrir, sur le serveur : millions regler MILLIONS_MCP_JETON, suivi d’un jeton de 32 caractères au moins'), h('p', null, 'Vous pouvez aussi lui dire : « ajoute une commande qui me donne les ventes du jour ». Il écrit la requête, l’essaie et la garde'), h('p', null, 'Aucune commande ne peut modifier la base')))); };
   await lire();
 }
 
@@ -454,12 +481,12 @@ const { data } = await millions.from('ma_table').select()`;
   const secret = h('div', null, bt('Afficher la clé', 'eye', essaie(async () => { const r = await api('POST', 'branchement'); secret.replaceChildren(cle(r.cleSecrete)); }), 'noir'));
   const adresseMcp = `${location.origin}/mcp`; const commande = (j) => `claude mcp add --transport http millions ${adresseMcp} --header "Authorization: Bearer ${j}"`;
   const jeton = h('div', null, bt('Afficher la commande', 'eye', essaie(async () => { const r = await api('POST', 'branchement/mcp'); jeton.replaceChildren(cle(commande(r.jeton))); }), 'noir'));
-  const claude = h('section', { class: 'claude' }, h('div', null, h('h2', null, bel('Votre IA sait tout, *avant vous*')), h('p', null, b.mcp ? `Branchez Claude : à chaque discussion, il lit d’abord le bilan du serveur et vous dit ce qui cloche, avec le remède. ${b.mcpEcrit ? 'Il peut lire et modifier la base.' : 'Il peut lire, jamais modifier.'} La commande contient un jeton : gardez-la pour vous` : 'L’accès est coupé. Ajoutez MILLIONS_MCP_JETON dans le fichier .env pour l’ouvrir'), b.mcp && jeton),
+  const claude = h('section', { class: 'claude' }, h('div', null, h('h2', null, bel('Votre IA sait tout, *avant vous*')), h('p', null, b.mcp ? `Branchez Claude : à chaque discussion, il lit d’abord le bilan du serveur et vous dit ce qui cloche, avec le remède. ${b.mcpEcrit ? 'Il peut lire et modifier la base.' : 'Il peut lire, jamais modifier.'} La commande contient un jeton : gardez-la pour vous` : 'L’accès est coupé. Pour l’ouvrir, sur le serveur : millions regler MILLIONS_MCP_JETON, suivi d’un jeton de 32 caractères au moins'), b.mcp && jeton),
     h('div', { class: 'bulles', 'aria-hidden': 'true' }, h('div', { class: 'bulle moi' }, 'On en est où ?'), h('div', { class: 'reponse' }, marque(), h('div', { class: 'bulle' }, 'Tout tourne. Un point à régler : la table devis est ouverte à tout Internet. Je vous donne la correction ?'))));
   pose(tete('Branchement'), claude, h('div', { class: 'etapes' }, h('div', { class: 'pile' },
     h('section', { class: 'bloc' }, h('h2', null, 'Votre adresse'), h('p', null, 'À mettre à la place de l’ancienne adresse Supabase, partout dans vos sites'), cle(b.adresse), h('h2', null, 'Clé publique'), h('p', null, 'Elle peut aller dans le code de vos pages'), cle(b.clePublique)),
     h('section', { class: 'bloc' }, h('h2', null, 'Clé secrète'), h('p', null, 'Elle ouvre tout, sans aucune règle. Gardez-la sur un serveur, jamais dans une page'), secret)),
-  h('div', { class: 'pile' }, b.studio && h('section', { class: 'bloc' }, h('h2', null, 'Studio'), h('p', null, 'Le tableau de bord de Supabase, sur votre serveur. Son nom et son mot de passe sont dans le fichier .env, lignes DASHBOARD_'), h('div', { class: 'boutons' }, h('a', { class: 'bt noir', href: b.studio, target: '_blank', rel: 'noopener' }, ic('table-2'), 'Ouvrir Studio'))), h('section', { class: 'bloc' }, h('h2', null, 'Dans votre code'), h('p', null, 'La bibliothèque reste la même : seules l’adresse et la clé changent'), h('pre', null, h('code', null, code)), h('div', { class: 'boutons' }, bt('Copier le code', 'copy', copie(code), 'gris'))))));
+  h('div', { class: 'pile' }, b.studio && h('section', { class: 'bloc' }, h('h2', null, 'Studio'), h('p', null, 'Le tableau de bord de Supabase, sur votre serveur. Son nom et son mot de passe, sur le serveur : millions mot-de-passe'), h('div', { class: 'boutons' }, h('a', { class: 'bt noir', href: b.studio, target: '_blank', rel: 'noopener' }, ic('table-2'), 'Ouvrir Studio'))), h('section', { class: 'bloc' }, h('h2', null, 'Dans votre code'), h('p', null, 'La bibliothèque reste la même : seules l’adresse et la clé changent'), h('pre', null, h('code', null, code)), h('div', { class: 'boutons' }, bt('Copier le code', 'copy', copie(code), 'gris'))))));
 }
 
 addEventListener('hashchange', va);

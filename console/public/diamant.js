@@ -51,7 +51,7 @@ export function diamant(etats = {}) {
     const k = c.width / CADRE[2]; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, -CADRE[0] * k, -CADRE[1] * k);
     for (const f of facettes(calme ? 0.2 : 0.2 + h / 9000, etats, assemble ? Math.min(1, (h - debut) / 1500) : 1)) { g.fillStyle = TEINTES[f.genre]; g.beginPath(); for (let i = 0; i < f.points.length; i += 3) { g.moveTo(f.points[i] + f.points[i + 2], f.points[i + 1]); g.arc(f.points[i], f.points[i + 1], f.points[i + 2], 0, TAU); } g.fill(); }
   };
-  const boucle = (h) => { if (c.isConnected) vu = true; else if (vu) return; if (h - avant > 30 && c.isConnected) { avant = h; trace(h); } requestAnimationFrame(boucle); }; // une trentaine d'images par seconde suffit
+  const boucle = (h) => { if (c.isConnected) vu = true; else if (vu || h - debut > 3000) return; if (h - avant > 30 && c.isConnected) { avant = h; trace(h); } requestAnimationFrame(boucle); }; // une trentaine d'images par seconde suffit
   trace(debut); if (!calme) requestAnimationFrame(boucle); return c;
 }
 export function marque() {

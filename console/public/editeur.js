@@ -60,5 +60,5 @@ export function editeur({ valeur, tables, lancer }) {
     }
   });
   texte.value = valeur; peins();
-  return { noeud: e, texte, mets: (v) => { texte.value = v; peins(); ferme(); texte.focus(); } };
+  return { noeud: e, texte, mets: (v) => { texte.focus(); texte.select(); ecris(v); peins(); } };
 }

@@ -69,6 +69,7 @@ select.champ{padding-right:12px;width:auto}
 .scene{grid-column:span 12;position:relative;background:var(--ciel);border-radius:20px;padding:40px;min-height:400px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:center;box-shadow:var(--ombre);overflow:hidden}
 .scene .hote{font-weight:500;color:var(--second);display:flex;align-items:center;gap:8px;overflow:hidden;text-overflow:ellipsis}
 .scene .phrase{font-size:clamp(44px,5.6vw,84px);line-height:1;letter-spacing:-.04em;margin:16px 0}
+.scene.muette :is(.services,.diamant){opacity:.3}
 .scene .sous{font-size:17px;line-height:25px;color:var(--second);max-width:46ch}
 .services{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
 .service{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 10px;border-radius:18px;font-weight:500;font-size:14px;box-shadow:inset 0 0 0 1px var(--filet)}
@@ -207,7 +208,7 @@ dialog label.c small{color:var(--second);font:400 12px/16px var(--mono);margin-l
 .boutons{display:flex;gap:8px;margin-top:8px}.boutons .bt{flex:1}.boutons .bt.rond{flex:none}
 dialog.large{padding:24px;width:min(600px,calc(100vw - 24px))}.modeles{display:grid;gap:12px}.modeles section{background:var(--creux);border-radius:20px;padding:20px;display:grid;gap:10px}
 dialog:has(.modeles) form>.boutons .gris{display:none}.modeles h3{font-size:18px}.modeles .boutons .bt{flex:none}.modeles .bt.gris{background:var(--blanc)}
-#mot{position:fixed;left:50%;bottom:32px;transform:translate(-50%,16px);background:var(--mot);color:#fff;border-radius:22px;padding:11px 20px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s var(--mvt);z-index:20;max-width:calc(100vw - 32px)}
+#mot{position:fixed;display:block;inset:auto auto 32px 50%;margin:0;border:0;width:max-content;height:auto;overflow:visible;transform:translate(-50%,16px);background:var(--mot);color:#fff;border-radius:22px;padding:11px 20px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s var(--mvt);z-index:20;max-width:calc(100vw - 32px)}
 #mot.la{opacity:1;transform:translate(-50%,0)}
 
 /* entrée */
@@ -371,7 +372,7 @@ dialog.tiroir form{display:flex;flex-direction:column;align-items:stretch}
   .bloc{padding:20px;border-radius:22px}.quatre.bloc{padding:20px 0}.grille,.bloc.liste{padding:0}.menu.bloc{padding:6px}
   .defile{max-height:60dvh}
   .claude{grid-template-columns:minmax(0,1fr);padding:28px 20px;border-radius:18px;gap:24px}
-  .ligne{gap:12px;padding:8px 8px 8px 12px}.ligne .puce{display:none}
+  .ligne{gap:12px;padding:8px 8px 8px 12px}.ligne .puce:not(.non,.ok){display:none}
   dialog{margin:auto auto 12px}dialog.palette{margin:12px auto auto}dialog.tiroir{border-radius:0}.col{grid-template-columns:minmax(0,1fr) 44px}.col .rond{grid-row:1;grid-column:2}.col select.champ,.col .coche{grid-column:1/3}.col{padding-bottom:12px;border-bottom:1px solid var(--filet)}
   .structure{padding:0 20px 20px}.structure .ligne b{min-width:0}.barres{padding:16px}.barres>div{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.barres>div>div{grid-column:1/3;grid-row:2;height:10px}.editeur{grid-template-columns:32px minmax(0,1fr)}.carte{height:calc(100dvh - 210px)}.deux.sql .pretes{order:2;display:block}.deux.sql .pretes button{width:100%}.deux.sql .pretes .bt.nu{width:44px}.barre form{flex:1 1 100%;order:1}.barre form~*{order:2}.activite .onglets{width:100%}.activite .onglets button{flex:1;padding:0 4px;font-size:13px}
   .bt kbd{display:none}#mot{bottom:92px}
