@@ -49,7 +49,7 @@ La 3D tourne dans l'ordinateur du visiteur, pas sur le serveur : celui-ci ne fai
 Dans Claude Code, sur votre ordinateur :
 
 ```
-/plugin marketplace add InkFightOfficial/millions
+/plugin marketplace add studio-echelon/millions
 /plugin install millions@millions
 ```
 
@@ -60,7 +60,7 @@ Puis dites « installe Millions sur mon VPS ». Claude vérifie le serveur, inst
 Il faut un serveur Ubuntu ou Debian neuf, et trois noms chez votre hébergeur de domaine qui mènent à son adresse : `api.exemple.fr`, `console.exemple.fr` et `studio.exemple.fr`.
 
 ```sh
-git clone https://github.com/InkFightOfficial/millions.git && cd millions
+git clone https://github.com/studio-echelon/millions.git && cd millions
 sudo sh installer.sh --domaine exemple.fr --cout 17.64
 ```
 
