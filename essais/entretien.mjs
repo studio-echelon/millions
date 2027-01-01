@@ -23,6 +23,7 @@ await pas('serveur perdu, puis reconstruit depuis la copie', async () => {
   lance('sh', `${projet}/installer.sh`, '--reprendre', '/root/millions'); vivant();
   for (const k of ['ANON_KEY', 'SUPABASE_PUBLISHABLE_KEY', 'JWT_SECRET', 'POSTGRES_PASSWORD', 'MILLIONS_MOT_DE_PASSE', 'MILLIONS_MCP_JETON']) assert.equal(lisEnv()[k], cles[k], k);
   assert.deepEqual(await contenu(), avant); const j = await connexion(); assert.equal((await api('/rest/v1/essai', {}, j)).d.length, 1);
+  const d = fs.readdirSync(`${R}/sauvegardes`).filter((x) => x.endsWith('.dump')); assert.equal(d.length, 2, `la base vide a été sauvegardée : ${d}`);
   const f = await api('/storage/v1/object/public/essai/a/b.txt'); assert.equal(f.d, 'contenu'); assert.match(f.type, /text\/plain/); assert.ok(!(await mcp('select 1')).isError);
   assert.equal((await sql("select has_table_privilege('lecteur_essai', 'public.essai', 'select')::text"))[0][0], 'true'); assert.equal((await con('GET', 'etat')).services.filter((s) => !s.ok).length, 0);
 });

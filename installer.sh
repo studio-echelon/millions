@@ -96,12 +96,15 @@ if [ "$DEJA" = 0 ] && [ -n "$REPRENDRE" ] && [ ! -f .repris ]; then
 	# Les anciennes clés reviennent : vos sites et vos comptes ne voient pas la différence.
 	for d in supabase sites www; do [ ! -d "$REPRENDRE/$d" ] || cp -a "$REPRENDRE/$d/." "$d/"; done
 	dump=$(ls -1t "$REPRENDRE"/sauvegardes/base-*.dump | head -n 1)
-	cp -p "$dump" "sauvegardes/base-$(date -r "$dump" +%Y%m%d-%H%M%S).dump"
+	nom=base-$(date -r "$dump" +%Y%m%d-%H%M%S).dump
+	cp -p "$dump" "sauvegardes/$nom"
+	# La base neuve est vide : pas question de la sauvegarder avant le retour de la vraie.
+	echo $(($(date +%s) + 86400)) >sauvegardes/.prochaine
 	chown -R root:root supabase/.env supabase/volumes/storage supabase/volumes/functions sites www
 	chown 1000:1000 sauvegardes/base-*.dump
 	[ ! -s supabase/fichiers.attributs ] || (cd supabase && setfattr -h --restore=fichiers.attributs)
 	sed '/^MILLIONS_COPIE/d' "$REPRENDRE/supabase/.env" >supabase/.env
-	touch .repris
+	echo "$nom" >.repris
 fi
 # Le code arrive d'un bloc. L'ancien reste à côté jusqu'à ce que le nouveau réponde.
 rm -rf code.neuf
@@ -198,7 +201,7 @@ if [ -f "$CIBLE/.repris" ]; then
 		docker compose up -d --wait --wait-timeout 300
 	fi
 	[ ! -s roles.sql ] || docker compose exec -T db psql -Xq -U supabase_admin -d postgres <roles.sql >/dev/null 2>&1 || true
-	sh "$CIBLE/code/outils/restaurer.sh" derniere --oui --sans-copie
+	sh "$CIBLE/code/outils/restaurer.sh" "$(cat "$CIBLE/.repris")" --oui --sans-copie # celle-là et pas « la dernière »
 	rm -f "$CIBLE/.repris" coffre.cle roles.sql fichiers.attributs
 fi
 docker compose exec -T sauvegarde sh /sauvegarde.sh une </dev/null >/dev/null || echo "La première sauvegarde a raté, elle sera retentée. Pour voir pourquoi : millions" >&2
