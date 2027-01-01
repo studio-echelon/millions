@@ -309,6 +309,9 @@ async function requeteUnique({ sql, ecriture, valeurs }) {
     await c.query(ecriture ? 'commit' : 'rollback');
     const lignes = r.rows.map((l) => Object.fromEntries(l.map((v, i) => [r.fields[i].name, typeof v === 'string' ? v.slice(0, 2000) : v])));
     return { commande: r.command, total: r.rowCount, lignes };
+  } catch (e) {
+    if (!ecriture && e.code === '42501' && /^permission denied for (table|view|schema|materialized)/.test(e.message)) e.message += '. Les mots de passe, les jetons et les secrets ne se lisent pas ici. Pour les comptes, nommez les colonnes : id, email, created_at, last_sign_in_at, raw_user_meta_data';
+    throw e;
   } finally { c.end().catch(() => {}); }
 }
 /** Toutes les tables avec leurs colonnes et leurs liens : la carte, et les mots proposés par l'éditeur. */

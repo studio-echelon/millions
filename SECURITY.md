@@ -9,7 +9,7 @@ Ne créez pas de ticket public. Dans l'onglet **Security** du dépôt, choisisse
 - Seuls les ports 80 et 443 sont ouverts. La base, Studio et les services internes ne sont pas joignables de l'extérieur.
 - Toutes les clés sont tirées au hasard à l'installation, dans un seul fichier que seul `root` peut lire.
 - La console refuse tout sans mot de passe, freine les essais, et n'accepte pas les demandes venues d'un autre site.
-- L'accès de Claude passe par un utilisateur de la base qui ne peut que lire.
+- L'accès de Claude passe par un utilisateur de la base qui ne peut que lire, et à qui les mots de passe, les jetons de connexion et le Vault sont fermés.
 - La console et le guichet tournent sans droits, sur un disque en lecture seule.
 
 ## Ce qui reste à votre charge

@@ -31,5 +31,8 @@ await tente('disque plein : les clés et les données tiennent, et ça repart un
   } finally { fs.rmSync(bouchon, { force: true }); }
   console.log(`    de retour en ${await remis('après disque plein', 300)} s`); assert.ok(Number((await sql('select count(*) from public.lignes_casse'))[0][0]) >= Number(avant)); lance('millions', 'sauvegarder'); assert.equal(fs.readFileSync(ENV, 'utf8'), cles);
 });
-await tente('la base n’a pas une page abîmée', async () => { await sql('create extension if not exists amcheck with schema extensions'); assert.equal((await sql("select count(extensions.bt_index_check(c.oid, true)) from pg_class c join pg_am a on a.oid = c.relam where a.amname = 'btree' and c.relkind = 'i' and c.relpersistence = 'p'")).length, 1); await sql('drop extension amcheck'); assert.equal(env.MILLIONS_API, 'http://api.localhost'); });
+await tente('la base n’a pas une page abîmée', () => {
+  const r = execFileSync('docker', ['exec', '-i', 'supabase-db', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1', '-U', 'supabase_admin', '-d', 'postgres'], { encoding: 'utf8', input: "create extension if not exists amcheck with schema extensions; set search_path = extensions, public; select count(bt_index_check(c.oid, true)) from pg_class c join pg_am a on a.oid = c.relam where a.amname = 'btree' and c.relkind = 'i' and c.relpersistence = 'p'; select count(*) from pg_class c, lateral verify_heapam(c.oid) where c.relkind in ('r', 'm') and c.relpersistence = 'p'; drop extension amcheck;" }).trim().split('\n');
+  console.log(`    ${r[0]} index relus, ${r[1]} défaut dans les tables`); assert.ok(Number(r[0]) > 50); assert.equal(r[1], '0');
+});
 bilan('Rien n’a cassé.');

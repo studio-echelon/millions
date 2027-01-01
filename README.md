@@ -188,7 +188,8 @@ Tapez `/` dans Claude Code, puis `millions` : `bilan`, `doublon`, `inscrits`, `a
 
 Pour ajouter la vôtre, dites à Claude « ajoute une commande qui me donne les ventes du jour », ou passez par la page **Commandes**. C'est une requête SELECT avec un nom ; `$1` y devient une valeur demandée. Aucune commande ne peut modifier la base. Elles sont gardées dans `sauvegardes/commandes.json`.
 
-- Le jeton permet de **tout lire**, y compris les courriels et les mots de passe chiffrés des comptes, et ce que Claude lit part chez Anthropic. Ne le donnez qu'aux personnes qui ont déjà le mot de passe de la console.
+- Le jeton permet de lire **toutes vos tables et la liste des comptes**, courriels compris, et ce que Claude lit part chez Anthropic. Ne le donnez qu'aux personnes qui ont déjà le mot de passe de la console.
+- Il ne permet pas de lire les mots de passe, même chiffrés, ni les jetons de connexion des visiteurs, ni le Vault. Une clé écrite en dur dans une fonction ou un déclencheur reste lisible : rangez-la dans le Vault.
 - Pour autoriser l'écriture : `millions regler MILLIONS_MCP_ECRITURE 1`. Pour tout couper : `millions regler MILLIONS_MCP_JETON ""`. Pour rouvrir : un jeton de 32 caractères au moins.
 - La lecture passe par un utilisateur PostgreSQL à part, `millions_lecture`, qui n'a aucun droit d'écriture ni sur les fichiers du serveur.
 - L'accès marche avec les logiciels qui savent envoyer un jeton, comme Claude Code. Les connecteurs de claude.ai demandent une connexion OAuth, que Millions n'a pas.

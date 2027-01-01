@@ -24,6 +24,16 @@ test('impossible d’écrire en lecture seule', async () => {
   assert.equal((await appel(c, 'lire_sql', { sql: 'select count(*) n from projets' })).lignes[0].n, '132'); assert.ok((await appel(c, 'ecrire_sql', { sql: 'delete from projets' })).erreur);
 });
 test('la lecture voit tout, même derrière la protection par ligne', async () => { const c = await client(b.url); assert.equal((await appel(c, 'lire_sql', { sql: 'select count(*) n from auth.users' })).lignes[0].n, '248'); assert.equal((await appel(c, 'lire_sql', { sql: 'select count(*) n from scenes' })).lignes[0].n, '40'); });
+test('les mots de passe et les jetons ne se lisent pas', async () => {
+  const c = await client(b.url);
+  for (const sql of ['select * from auth.users', 'select encrypted_password from auth.users', 'select u from auth.users u', 'select token from auth.refresh_tokens', "select query_to_xml('select token from auth.refresh_tokens',true,true,'')", 'select secret from auth.mfa_factors', 'select rolpassword from pg_authid', 'select * from pg_shadow']) assert.ok((await appel(c, 'lire_sql', { sql })).erreur, `aurait dû être refusé : ${sql}`);
+  assert.match((await appel(c, 'lire_sql', { sql: 'select * from auth.users' })).erreur, /nommez les colonnes/); assert.equal((await appel(c, 'lire_sql', { sql: 'select id, email, created_at from auth.users limit 3' })).lignes.length, 3);
+});
+test('une table créée après coup se lit tout de suite, une clé en dur est masquée', async () => {
+  const c = await client(e.url); const cle = `eyJ${'a'.repeat(20)}.${'b'.repeat(20)}.${'c'.repeat(20)}`;
+  for (const sql of ['create schema neuf', 'create table neuf.t(i int)', 'insert into neuf.t values(7)', 'create function neuf.f() returns trigger language plpgsql as $$ begin return new; end $$', `create trigger appel after insert on neuf.t for each row execute function neuf.f('{"Authorization":"Bearer ${cle}"}')`]) assert.ok(!(await appel(c, 'ecrire_sql', { sql })).erreur, sql);
+  assert.equal((await appel(c, 'lire_sql', { sql: 'select i from neuf.t' })).lignes[0].i, '7'); const p = JSON.stringify(await appel(c, 'plan_de_la_base')); assert.ok(p.includes('clé masquée') && !p.includes(cle));
+});
 test('écriture quand elle est permise', async () => { const c = await client(e.url); assert.equal((await appel(c, 'ecrire_sql', { sql: "insert into journal(quoi) values('claude')" })).total, 1); assert.equal((await appel(c, 'lire_sql', { sql: 'select count(*) n from journal' })).lignes[0].n, '2'); });
 test('commandes : lancer, ajouter, et les retrouver dans Claude', async () => {
   const c = await client(b.url); const noms = async () => (await c.listPrompts()).prompts.map((p) => p.name); assert.ok((await noms()).includes('inscrits')); assert.equal((await appel(c, 'etat_du_doublon')).actif, false); assert.ok((await appel(c, 'rattraper_doublon')).erreur);

@@ -36,7 +36,7 @@ export function creerCommandes({ dossier, lire, refuse }) {
     if (!q || q.length > 20000) refuse(400, 'La requête est vide ou trop longue.');
     const l = await miennes(); if (PRISES.has(n) || l.some((c) => c.nom === n)) refuse(409, 'Ce nom est déjà pris.'); if (l.length >= 50) refuse(400, 'Cinquante commandes au plus.');
     // Essayée avant d'être gardée. Une valeur d'essai du mauvais type (classe 22) ne dit rien de la requête.
-    await lire(q, demande(q) ? ['1'] : undefined).catch((e) => { if (!(demande(q) && /^22/.test(e.code))) refuse(400, ['25006', '42501'].includes(e.code) ? 'Une commande peut seulement lire. Commencez par select.' : `Cette requête ne passe pas : ${e.message}`); });
+    await lire(q, demande(q) ? ['1'] : undefined).catch((e) => { if (!(demande(q) && /^22/.test(e.code))) refuse(400, (e.code === '25006' || (e.code === '42501' && !/ne se lisent pas ici/.test(e.message))) ? 'Une commande peut seulement lire. Commencez par select.' : `Cette requête ne passe pas : ${e.message}`); });
     await garder([...l, { nom: n, description: d, sql: q }]); return { ok: true, nom: n };
   });
   const retirer = (nom) => chacun(async () => { const l = await miennes(); if (!l.some((c) => c.nom === nom)) refuse(404, 'Cette commande n’existe pas, ou elle est fournie avec Millions.'); await garder(l.filter((c) => c.nom !== nom)); return { ok: true }; });

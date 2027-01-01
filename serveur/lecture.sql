@@ -1,7 +1,20 @@
--- L'utilisateur de l'accès MCP : il lit les tables, rien d'autre. Son mot de passe est le jeton MCP.
--- Relancé à chaque démarrage du service sauvegarde, avec les droits de supabase_admin.
+-- L'utilisateur de l'accès MCP : il lit vos tables et la liste des comptes, jamais un secret. Son mot de passe est le jeton MCP.
+-- Relancé au démarrage du service sauvegarde, puis après chaque sauvegarde et chaque transfert, avec les droits de supabase_admin.
+-- Pas de pg_read_all_data : ce rôle lirait aussi les jetons de connexion des visiteurs, donc permettrait d'agir à leur place.
 select 'create role millions_lecture' where not exists (select from pg_roles where rolname = 'millions_lecture') \gexec
 alter role millions_lecture nosuperuser nocreatedb nocreaterole noreplication inherit bypassrls connection limit 5;
 alter role millions_lecture set default_transaction_read_only = on;
-grant pg_read_all_data to millions_lecture;
+select 'revoke pg_read_all_data from millions_lecture' where pg_has_role('millions_lecture', 'pg_read_all_data', 'member') \gexec
+-- Les schémas internes qui gardent des clés ou des jetons restent fermés.
+create temp view a_lire as select oid, nspname from pg_namespace where nspname !~ '^pg_' and nspname not in ('information_schema', 'auth', 'vault', 'net', 'cron', 'pgbouncer', 'pgsodium', 'pgsodium_masks', 'supabase_functions', '_realtime', '_analytics', '_supavisor');
+select format('grant usage on schema %I to millions_lecture', nspname) from a_lire where not has_schema_privilege('millions_lecture', oid, 'usage') \gexec
+select format('grant select on %s to millions_lecture', c.oid::regclass) from pg_class c join a_lire n on n.oid = c.relnamespace where c.relkind in ('r', 'p', 'v', 'm', 'f') and not has_table_privilege('millions_lecture', c.oid, 'select') \gexec
+-- Les tables à venir, sans attendre le prochain passage.
+alter default privileges for role postgres grant select on tables to millions_lecture;
+alter default privileges for role postgres grant usage on schemas to millions_lecture;
+select format('alter default privileges for role supabase_admin in schema %I grant select on tables to millions_lecture', nspname) from a_lire \gexec
+-- Les comptes : une liste de colonnes permises, pour qu'un futur secret de Supabase ne s'y ajoute pas tout seul.
+grant usage on schema auth to millions_lecture;
+select format('grant select (%s) on auth.%I to millions_lecture', string_agg(quote_ident(a.attname), ', ' order by a.attnum), c.relname) from pg_class c join pg_attribute a on a.attrelid = c.oid where c.relnamespace = 'auth'::regnamespace and c.relname in ('users', 'identities', 'sessions', 'mfa_factors', 'audit_log_entries') and a.attname in ('id', 'aud', 'role', 'email', 'phone', 'created_at', 'updated_at', 'last_sign_in_at', 'invited_at', 'confirmed_at', 'email_confirmed_at', 'phone_confirmed_at', 'confirmation_sent_at', 'recovery_sent_at', 'raw_app_meta_data', 'raw_user_meta_data', 'is_super_admin', 'banned_until', 'is_sso_user', 'is_anonymous', 'deleted_at', 'user_id', 'provider', 'provider_id', 'identity_data', 'aal', 'not_after', 'refreshed_at', 'user_agent', 'ip', 'tag', 'friendly_name', 'factor_type', 'status', 'last_challenged_at', 'payload', 'ip_address') group by c.relname \gexec
+drop view a_lire;
 select case when :'jeton' = '' then 'alter role millions_lecture nologin' else format('alter role millions_lecture login password %L', :'jeton') end \gexec

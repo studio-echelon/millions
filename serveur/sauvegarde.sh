@@ -52,6 +52,8 @@ sauver() {
 	chown 1000:1000 .prochaine
 	rm -f /sauvegardes/.demande
 }
+# Ce que Claude a le droit de lire. Refait souvent : une table créée par un autre utilisateur n'est pas ouverte d'avance.
+acces() { psql -q -v ON_ERROR_STOP=1 -v jeton="${JETON:-}" -f /lecture.sql >/dev/null || echo "Accès MCP non préparé" >&2; }
 if [ "${1:-}" = une ]; then
 	sauver
 	[ ! -f .erreur ]
@@ -60,7 +62,7 @@ fi
 rm -f .encours*
 # Après un redémarrage du serveur, la base peut arriver après nous.
 until pg_isready -q; do sleep 2; done
-psql -q -v ON_ERROR_STOP=1 -v jeton="${JETON:-}" -f /lecture.sql >/dev/null || echo "Accès MCP non préparé" >&2
+acces
 while :; do
 	# Aucun transfert ne tourne à cet endroit : un état « en cours » vient d'un arrêt brutal.
 	if [ ! -f .transfert ] && [ -f .transfert-etat ] && ! grep -qE '^(ok|erreur)' .transfert-etat; then
@@ -68,10 +70,12 @@ while :; do
 	fi
 	if [ -f .transfert ]; then
 		sh /transfert.sh
+		acces
 	elif [ -f .demande ]; then
 		sauver
 	elif [ "$(date +%s)" -ge "$(cat .prochaine 2>/dev/null || echo 0)" ]; then
 		sauver
+		acces
 	fi
 	sleep 5
 done
