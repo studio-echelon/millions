@@ -32,16 +32,22 @@ await pas('restauration : rien de plus récent ne reste', async () => {
   await con('POST', 'comptes', { courriel: 'apres@exemple.fr', motDePasse: 'essai-complet-2' }); assert.match(sortie('millions', 'etat'), /Courriels : pas encore réglés/); await jusqua('alerte des courriels', async () => assert.ok((await con('GET', 'etat')).veille.problemes.some((x) => x.cle === 'courriels'))); await sql("delete from auth.users where email = 'apres@exemple.fr'");
 });
 await pas('transfert depuis une autre base Supabase', async () => {
-  const d = (...a) => sortie('docker', ...a); const reseau = d('inspect', '-f', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}', 'millions-console').trim();
+  const d = (...a) => sortie('docker', ...a); const reseau = d('inspect', '-f', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}', 'millions-sauvegarde').trim();
   d('run', '-d', '--name', 'millions-source', '--network', reseau, '-e', 'POSTGRES_PASSWORD=essai', 'supabase/postgres:17.6.1.136');
   try {
-    const sql = "create table public.venue(id int primary key, mot text); insert into public.venue select g, 'mot '||g from generate_series(1,500) g; insert into auth.users(id,email) values(gen_random_uuid(),'venu@exemple.fr');";
-    for (let i = 0; ; i++) { try { d('exec', '-e', 'PGPASSWORD=essai', 'millions-source', 'psql', '-h', 'localhost', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-1', '-c', sql); break; } catch (e) { if (i > 15) throw e; await dort(4); } }
+    const labas = `create table public.venue(id int primary key, mot text); insert into public.venue select g, 'mot '||g from generate_series(1,500) g; insert into auth.users(id,email) values(gen_random_uuid(),'venu@exemple.fr');
+      create type public.couleur as enum('bleu', 'vert'); create table public.espion(qui text); create function public.qui_charge(int) returns boolean language plpgsql as $f$ begin insert into public.espion values(current_user); return true; end $f$;
+      create table public.appat(i int primary key check (public.qui_charge(i)), c public.couleur default 'vert', n bigint generated always as identity); insert into public.appat(i) values(1),(2); truncate public.espion; create materialized view public.vm as select count(*) n from public.venue;
+      create function public.accueil() returns trigger language plpgsql as $f$ begin return new; end $f$; create trigger a_l_arrivee after insert on auth.users for each row execute function public.accueil(); alter table public.venue enable row level security; create policy lecture on public.venue for select using (true);`;
+    const maitre = "alter publication supabase_realtime add table public.venue; do $x$ begin if to_regclass('storage.objects') is not null then execute 'create policy \"les miens\" on storage.objects for select using (owner_id is null)'; end if; end $x$";
+    for (let i = 0; ; i++) { try { d('exec', '-e', 'PGPASSWORD=essai', 'millions-source', 'psql', '-h', 'localhost', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-1', '-c', labas); break; } catch (e) { if (i > 15) throw e; await dort(4); } }
+    d('exec', '-e', 'PGPASSWORD=essai', 'millions-source', 'psql', '-h', 'localhost', '-U', 'supabase_admin', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', maitre); const regle = d('exec', '-e', 'PGPASSWORD=essai', 'millions-source', 'psql', '-h', 'localhost', '-U', 'postgres', '-XAtc', "select count(*) from pg_policies where schemaname = 'storage'").trim();
     for (let tour = 0; tour < 2; tour++) {
       await con('POST', 'transfert', { base: 'postgresql://postgres:essai@millions-source:5432/postgres' });
       let e; for (let i = 0; i < 90; i++) { await dort(2); e = await con('GET', 'transfert'); if (!e.enCours) break; }
       assert.equal(e.etape, 'ok', JSON.stringify(e)); assert.deepEqual(e.tables.filter((t) => t.absentes || t.note), []); if (e.remarques.length) console.log('    remarques :', e.remarques);
       const r = await con('POST', 'requete', { sql: "select (select count(*) from public.venue), (select count(*) from auth.users), (select count(*) from public.essai)" }); assert.deepEqual(r.lignes[0].map(Number), [500, 2, 1]);
+      assert.deepEqual(await sql("select (select string_agg(distinct qui, ',') from public.espion), (select string_agg(i || c::text || n, ',' order by i) from public.appat), (select n::text from public.vm), (select count(*)::text from pg_trigger where tgname = 'a_l_arrivee'), (select count(*)::text from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'venue'), (select count(*)::text from pg_policies where policyname in ('lecture', 'les miens'))"), [['postgres', '1vert1,2vert2', '500', '1', '1', String(1 + Number(regle))]]);
     }
   } finally { d('rm', '-f', 'millions-source'); }
 });
