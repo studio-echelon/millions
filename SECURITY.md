@@ -13,7 +13,6 @@ Ne créez pas de ticket public. Dans l'onglet **Security** du dépôt, choisisse
 - La console refuse tout sans mot de passe, freine les essais, et n'accepte pas les demandes venues d'un autre site.
 - L'accès de Claude passe par un utilisateur de la base qui ne peut que lire, et à qui les mots de passe, les jetons de connexion et le Vault sont fermés.
 - La console et le guichet tournent sans droits, sur un disque en lecture seule.
-
 - Pendant un transfert, l'autre base n'est pas crue sur parole : elle ne peut lancer aucune commande ici, et rien de ce qui en vient ne tourne avec le superutilisateur. Chez Supabase, son identité est vérifiée avant d'envoyer le mot de passe.
 
 ## Ce qui reste à votre charge

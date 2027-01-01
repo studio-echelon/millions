@@ -309,6 +309,15 @@ Les attaques sont dans [SECURITY.md](SECURITY.md).
 - Encaisser sans Stripe : c'est lui qui prend l'argent, avec sa commission. Pour un autre service, votre serveur appelle `noter_paiement`.
 - Les sauvegardes contiennent la base. Les fichiers envoyés par vos visiteurs ne sont gardés en double que par la copie externe.
 
+## Ce qui n'a pas encore été essayé
+
+- Un VPS public, avec un vrai nom de domaine et HTTPS. Les essais tournent sur des machines GitHub, sans adresse publique.
+- Un transfert depuis un projet hébergé chez Supabase. Il est essayé depuis une autre base, faite avec l'image officielle de Supabase.
+- Un vrai compte Stripe.
+- Le temps réel avec beaucoup de messages à la fois.
+
+Pour un site qui a déjà des utilisateurs, gardez Supabase en principal et [Millions en doublon](#garder-les-deux-en-doublon) le temps de vérifier.
+
 ## Essais
 
 `npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure, ouvre Studio, transfère une autre base, puis rejoue une mise à jour ratée, une mise à jour réussie, une copie externe et une reprise sur une machine vidée.
