@@ -39,6 +39,8 @@ Les services : `db` la base, `auth` les comptes, `rest` l'API, `realtime` le tem
 | Rien ne répond de l'extérieur | `millions journaux caddy` : nom de domaine qui ne mène plus ici, ou certificat refusé |
 | Disque presque plein | `du -xh --max-depth=2 /opt/millions \| sort -h \| tail`, puis en parler. Ne rien effacer de soi-même |
 | Données abîmées ou effacées | `millions sauvegardes`, choisir avec l'humain, `millions restaurer FICHIER`. C'est tout ou rien, et l'état actuel est gardé d'abord |
+| « SSH accepte encore les mots de passe » | Seulement si l'humain entre déjà avec une clé, et avec son accord : `echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/00-millions.conf && sshd -t && systemctl reload ssh`. Garder la session ouverte et vérifier une nouvelle connexion avant de la fermer |
+| « Les mises à jour de sécurité ne se font pas seules » | `apt-get install -y unattended-upgrades && printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades` |
 | Serveur perdu | Sur un serveur neuf : `installer.sh --reprendre DOSSIER`, avec le dossier `millions/` de la copie externe |
 
 Toute commande `docker compose` se lance depuis `/opt/millions/supabase`.

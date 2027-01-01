@@ -1,3 +1,11 @@
+{
+	servers {
+		timeouts {
+			read_header 15s
+		}
+	}
+}
+
 {$MILLIONS_API} {
 	@api path /auth/v1/* /rest/v1/* /graphql/v1 /realtime/v1/* /storage/v1/* /functions/v1/* /sso/* /.well-known/oauth-authorization-server/auth/v1
 	handle @api {
@@ -19,12 +27,18 @@
 	handle {
 		respond 404
 	}
-	header -Server
+	header {
+		-Server
+		Strict-Transport-Security max-age=31536000
+	}
 }
 
 {$MILLIONS_CONSOLE} {
 	reverse_proxy console:4000
-	header -Server
+	header {
+		-Server
+		Strict-Transport-Security max-age=31536000
+	}
 }
 
 # Vos sites : un fichier par site dans le dossier sites/

@@ -73,6 +73,9 @@ etat() {
 	else echo "Copie ailleurs : pas encore branchée (millions copie)"; fi
 	[ "$(valeur SMTP_HOST)" != supabase-mail ] || echo "Courriels : pas encore réglés, aucune inscription ne se confirme (millions reglages, lignes SMTP_)"
 	echo "Version : Millions $(cat "$R/code/VERSION"), Supabase $(sed -n 's/^ref=self-hosted\///p' .supabase-version)"
+	# Le serveur autour de Millions : des conseils, pas des pannes.
+	! sshd -T 2>/dev/null | grep -qi '^passwordauthentication yes' || echo "Conseil : SSH accepte encore les mots de passe, des robots les essaient jour et nuit. Remède dans $R/CLAUDE.md"
+	apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q '"1"' || echo "Conseil : les mises à jour de sécurité du système ne se font pas seules. Remède dans $R/CLAUDE.md"
 	if [ -n "$SOUCIS" ]; then
 		echo "À régler :$SOUCIS"
 		return 1

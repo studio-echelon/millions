@@ -33,7 +33,7 @@ await pas('console : chaque adresse refuse sans mot de passe', async () => {
   for (const [m, p] of routes.filter((x) => x[0] !== 'GET')) assert.equal((await fetch(`${C}/api/${p}`, { method: m, body: '{}' })).status, 403, `${m} ${p} accepte un autre site`);
 });
 await pas('console : protections de la page', async () => {
-  const r = await fetch(`${C}/`); const h = (n) => r.headers.get(n) || ''; assert.match(h('content-security-policy'), /default-src 'self'/); assert.match(h('content-security-policy'), /frame-ancestors 'none'/); assert.equal(h('x-content-type-options'), 'nosniff'); assert.equal(h('server'), '');
+  const r = await fetch(`${C}/`); const h = (n) => r.headers.get(n) || ''; assert.match(h('content-security-policy'), /default-src 'self'/); assert.match(h('content-security-policy'), /frame-ancestors 'none'/); assert.equal(h('x-content-type-options'), 'nosniff'); assert.equal(h('server'), ''); assert.match(h('strict-transport-security'), /max-age=\d{7,}/);
   const e = await fetch(`${C}/api/entree`, { method: 'POST', headers: { 'x-millions': '1' }, body: JSON.stringify({ motDePasse: env.MILLIONS_MOT_DE_PASSE }) }); assert.match(e.headers.get('set-cookie'), /HttpOnly/i); assert.match(e.headers.get('set-cookie'), /SameSite=Strict/i);
 });
 await pas('console : sortir du dossier public', async () => {
