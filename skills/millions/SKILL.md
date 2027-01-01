@@ -67,7 +67,7 @@ Le jeton passe du serveur à Claude sans s'afficher :
 claude mcp add --scope user --transport http millions https://console.DOMAINE/mcp --header "Authorization: Bearer $(ssh SERVEUR 'sudo millions jeton')"
 ```
 
-Les outils apparaissent à la prochaine session de Claude Code. L'accès lit toutes les données et ne modifie rien. Au début de chaque discussion sur ce serveur, appelle `bilan` et dis d'abord ce qui est urgent, avec le remède ; avant d'écrire du code ou du SQL, appelle `plan_de_la_base`.
+Les outils apparaissent à la prochaine session de Claude Code. L'accès lit les tables et la liste des comptes, jamais un mot de passe ni un jeton, et ne modifie rien. Au début de chaque discussion sur ce serveur, appelle `bilan` et dis d'abord ce qui est urgent, avec le remède ; avant d'écrire du code ou du SQL, appelle `plan_de_la_base`.
 
 ### 6. Donner la main
 
