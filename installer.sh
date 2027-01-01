@@ -58,7 +58,11 @@ if [ "$DEJA" = 0 ]; then
 	[ "$memoire" -ge 3500 ] || stop "il faut au moins 4 Go de mémoire (ici : $memoire Mo)"
 	[ "$JOURNAUX" = 0 ] || [ "$STUDIO_OUI" = 1 ] || stop "les journaux se lisent dans Studio : retirez --sans-studio"
 	[ "$JOURNAUX" = 0 ] || [ "$memoire" -ge 7000 ] || stop "--journaux demande au moins 8 Go de mémoire"
-	if ! docker inspect millions-caddy >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -Eq '[:.](80|443) '; then stop "le port 80 ou 443 est déjà pris par un autre logiciel sur ce serveur"; fi
+	if ! docker inspect millions-caddy >/dev/null 2>&1; then
+		pris=$(ss -ltnp 2>/dev/null | grep -E '[:.](80|443) ' || true)
+		qui=$(echo "$pris" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | sort -u | paste -sd ' ' -)
+		[ -z "$pris" ] || stop "le port 80 ou 443 est déjà pris sur ce serveur, par : ${qui:-un logiciel que le système ne nomme pas}. Millions en a besoin pour vos sites. Si ce logiciel ne vous sert pas, arrêtez-le, puis relancez la même commande. Sinon, prenez un autre serveur. Rien n'a été touché."
+	fi
 
 	echo "1/4 Téléchargement de la version officielle ($REF), plusieurs minutes"
 	if [ ! -f "$SUPA/.supabase-version" ]; then

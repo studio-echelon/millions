@@ -36,6 +36,13 @@ jobs:
       - name: Faire de la place sur la machine d'essai
         run: sudo sh -c 'nohup rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc >/dev/null 2>&1 &' # en même temps que l'installation
       - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
+      - name: "Port déjà pris : l'installation s'arrête et dit par qui"
+        run: |
+          sudo python3 -m http.server 443 >/dev/null 2>&1 &
+          sleep 2
+          sudo sh installer.sh --local 2>&1 | tee refus.txt || true
+          sudo pkill -f 'http.serve[r] 443'
+          grep -q 'par : python3' refus.txt && [ ! -e /opt/millions ]
       - name: Installation
         run: sudo sh installer.sh --local
       - name: Compte, API, fichiers, sauvegarde, restauration, transfert
