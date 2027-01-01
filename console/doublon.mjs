@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { gardien } from './fichier.mjs';
 import { decoupe } from './transfert.mjs';
 
 const RYTHMES = [15, 60, 360, 1440];
@@ -14,7 +15,7 @@ export function creerDoublon({ dossier, secret, transfert, refuse }) {
   const ferme = (o) => { const iv = crypto.randomBytes(12); const c = crypto.createCipheriv('aes-256-gcm', cle, iv); const t = Buffer.concat([c.update(JSON.stringify(o)), c.final()]); return [iv, c.getAuthTag(), t].map((x) => x.toString('base64')).join('.'); };
   const ouvre = (s) => { const [iv, tag, t] = s.split('.').map((x) => Buffer.from(x, 'base64')); const d = crypto.createDecipheriv('aes-256-gcm', cle, iv); d.setAuthTag(tag); return JSON.parse(Buffer.concat([d.update(t), d.final()])); };
   const lire = async () => { if (!m) { let lu; try { lu = JSON.parse(await fsp.readFile(F, 'utf8')); } catch { lu = {}; } m ??= lu; m.historique ||= []; } return m; };
-  const garder = async () => { await fsp.writeFile(`${F}.neuf`, JSON.stringify(m), { mode: 0o600 }); await fsp.rename(`${F}.neuf`, F); };
+  const garder = gardien(F, () => m);
 
   async function passage(d, neuf) {
     if (occupe) refuse(409, 'Un passage est déjà en cours.');

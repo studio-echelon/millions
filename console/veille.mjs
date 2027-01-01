@@ -1,6 +1,7 @@
 // La veille : regarde le serveur et la base en continu, garde la trace de ce qui arrive, prévient, et résume tout pour un assistant.
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { gardien } from './fichier.mjs';
 
 const H = 3600e3; const J = 24 * H;
 const nb = (n) => Math.round(n).toLocaleString('fr-FR').replace(/\s/g, ' ');
@@ -50,7 +51,7 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
   const F = path.join(dossier, '.veille.json');
   let m = null; let vu = {}; const haut = {}; const calme = {}; let dernier = 0; let dernierFond = 0; let fond = []; let enCours = null; let fondCasse = false;
   const lire = async () => { if (m) return; try { m = JSON.parse(await fsp.readFile(F, 'utf8')); } catch { m = {}; } m.ouverts ||= {}; m.journal ||= []; m.mesures ||= []; };
-  const garder = async () => { await fsp.writeFile(`${F}.neuf`, JSON.stringify(m), { mode: 0o600 }); await fsp.rename(`${F}.neuf`, F); };
+  const garder = gardien(F, () => m);
 
   /** Discord coupe à 2 000 caractères : un long message part en plusieurs, entre deux paragraphes. */
   const morceaux = (texte, max = 1900) => texte.split('\n\n').reduce((l, p) => { const x = p.slice(0, max); if (l.length && l.at(-1).length + x.length + 2 <= max) l[l.length - 1] += `\n\n${x}`; else l.push(x); return l; }, []);
