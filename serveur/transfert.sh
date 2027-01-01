@@ -28,7 +28,8 @@ publie() { chown 1000:1000 "$1" && mv "$1" "$2"; }
 etat() { printf '%s\037%s\037%s\037%s\n' "$1" "$2" "$3" "$4" >.te && publie .te .transfert-etat; }
 rate() { etat erreur 0 0 "$(echo "$1" | tr '\n\037' '  ' | cut -c1-400)"; echo "Transfert arrêté : $1" >&2; exit 1; }
 # Ce qui existe déjà ici n'est pas une erreur, le reste est montré dans la console.
-remarques() { grep 'ERROR:' "$1" | grep -vE 'ERROR: +(42P07|42710|42723|42P06|42P16|42701):' | sed 's/^.*ERROR: *[0-9A-Z]*: *//' | sort -u >>.tr; }
+# Les deux messages écartés viennent des rouages de Supabase, déjà en place ici : ils reviendraient à chaque transfert.
+remarques() { grep 'ERROR:' "$1" | grep -vE 'ERROR: +(42P07|42710|42723|42P06|42P16|42701):|Non-superuser owned event trigger must execute|grant options cannot be granted back to your own grantor' | sed 's/^.*ERROR: *[0-9A-Z]*: *//' | sort -u >>.tr; }
 
 INTERNES="auth storage realtime _realtime _analytics _supabase supabase_functions supabase_migrations extensions graphql graphql_public vault pgsodium pgsodium_masks pgbouncer net cron pgtle pgmq_public repack"
 LISTE="'pg_catalog','information_schema'"

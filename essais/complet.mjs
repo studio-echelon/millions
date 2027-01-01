@@ -45,7 +45,7 @@ await pas('transfert depuis une autre base Supabase', async () => {
     for (let tour = 0; tour < 2; tour++) {
       await con('POST', 'transfert', { base: 'postgresql://postgres:essai@millions-source:5432/postgres' });
       let e; for (let i = 0; i < 90; i++) { await dort(2); e = await con('GET', 'transfert'); if (!e.enCours) break; }
-      assert.equal(e.etape, 'ok', JSON.stringify(e)); assert.deepEqual(e.tables.filter((t) => t.absentes || t.note), []); if (e.remarques.length) console.log('    remarques :', e.remarques);
+      assert.equal(e.etape, 'ok', JSON.stringify(e)); assert.deepEqual(e.tables.filter((t) => t.absentes || t.note), []); assert.deepEqual(e.remarques, []);
       const r = await con('POST', 'requete', { sql: "select (select count(*) from public.venue), (select count(*) from auth.users), (select count(*) from public.essai)" }); assert.deepEqual(r.lignes[0].map(Number), [500, 2, 1]);
       assert.deepEqual(await sql("select (select string_agg(distinct qui, ',') from public.espion), (select string_agg(i || c::text || n, ',' order by i) from public.appat), (select n::text from public.vm), (select count(*)::text from pg_trigger where tgname = 'a_l_arrivee'), (select count(*)::text from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'venue'), (select count(*)::text from pg_policies where policyname in ('lecture', 'les miens'))"), [['postgres', '1vert1,2vert2', '500', '1', '1', String(1 + Number(regle))]]);
     }
