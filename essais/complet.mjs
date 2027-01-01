@@ -28,7 +28,8 @@ await pas('restauration : rien de plus récent ne reste', async () => {
   assert.deepEqual(await sql('select mot from public.essai'), [['bonjour']]); assert.equal((await sql("select to_regclass('public.apres')"))[0][0], null);
   jeton = await connexion(); const r = await api('/rest/v1/essai', {}, jeton); assert.equal(r.d.length, 1, JSON.stringify(r.d));
   assert.equal((await api('/storage/v1/object/public/essai/a/b.txt')).d, 'contenu'); assert.ok(!(await mcp('select 1')).isError);
-  const a = await api('/auth/v1/signup', { method: 'POST', body: JSON.stringify({ email: 'apres@exemple.fr', password: 'essai-complet-2' }) }); assert.ok(a.s < 500, JSON.stringify(a.d)); await sql("delete from auth.users where email = 'apres@exemple.fr'");
+  // Le service des comptes écrit encore dans la base remise en place (et l'envoi de courriels n'est pas réglé ici, on le sait d'avance).
+  await con('POST', 'comptes', { courriel: 'apres@exemple.fr', motDePasse: 'essai-complet-2' }); assert.match(dit('millions', 'etat'), /Courriels : pas encore réglés/); await jusqua('alerte des courriels', async () => assert.ok((await con('GET', 'etat')).veille.problemes.some((x) => x.cle === 'courriels'))); await sql("delete from auth.users where email = 'apres@exemple.fr'");
 });
 await pas('transfert depuis une autre base Supabase', async () => {
   const d = (...a) => sortie('docker', ...a); const reseau = d('inspect', '-f', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}', 'millions-console').trim();

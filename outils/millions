@@ -71,6 +71,7 @@ etat() {
 		echo "Copie ailleurs : il y a $(age "$t")"
 		[ $(($(date +%s) - t)) -lt 180000 ] || souci "la copie ailleurs est en retard. Lire : $R/journaux/copie.log"
 	else echo "Copie ailleurs : pas encore branchée (millions copie)"; fi
+	[ "$(valeur SMTP_HOST)" != supabase-mail ] || echo "Courriels : pas encore réglés, aucune inscription ne se confirme (millions reglages, lignes SMTP_)"
 	echo "Version : Millions $(cat "$R/code/VERSION"), Supabase $(sed -n 's/^ref=self-hosted\///p' .supabase-version)"
 	if [ -n "$SOUCIS" ]; then
 		echo "À régler :$SOUCIS"

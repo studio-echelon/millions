@@ -105,6 +105,8 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
     else if (e.sauvegardeEnRetard) p('sauvegarde', 'attention', 'Les sauvegardes ont pris du retard', `La dernière date de ${nb((Date.now() - new Date(e.sauvegarde.date)) / H)} heures.`, 'Sur le serveur : millions journaux sauvegarde');
     if (!ext.copie) p('copie', 'attention', 'Les sauvegardes ne quittent pas ce serveur', 'Si le serveur meurt, elles meurent avec lui.', 'Sur le serveur : millions copie utilisateur@autre-serveur');
     else if (Date.now() - ext.copie > 49 * H) p('copie', 'attention', 'La copie externe des sauvegardes est en retard', `La dernière date de ${nb((Date.now() - ext.copie) / J)} jours.`, 'Sur le serveur : millions copie, et lire son message');
+    // « supabase-mail » est l'exemple de Supabase : ce serveur-là n'existe pas.
+    if (process.env.MILLIONS_COURRIELS === 'supabase-mail') p('courriels', 'attention', 'Les courriels ne partent pas', 'Personne ne peut confirmer son inscription ni retrouver un mot de passe oublié.', 'Sur le serveur : millions reglages, lignes SMTP_');
     return l;
   }
   async function passage(tout) {
