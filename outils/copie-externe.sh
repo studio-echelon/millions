@@ -37,7 +37,7 @@ D=sauvegardes/.depart
 rm -rf "$D"
 mkdir -p "$D/sauvegardes"
 ln "$dump" "$D/sauvegardes/base-heure-$(date +%H).dump"
-jour=$(date +%F) avant=$(cat sauvegardes/.copie-jour 2>/dev/null || true)
+jour=$(date +%F) avant=$(cat journaux/.copie-jour 2>/dev/null || true)
 [ "$avant" = "$jour" ] || ln "$dump" "$D/sauvegardes/base-jour-$(date +%u).dump"
 [ "${avant%-*}" = "${jour%-*}" ] || ln "$dump" "$D/sauvegardes/base-mois-$(date +%m).dump"
 envoie "$D/"
@@ -53,6 +53,8 @@ set -- supabase/.env supabase/.supabase-version supabase/volumes/storage supabas
 for f in coffre.cle roles.sql fichiers.attributs; do [ ! -s "supabase/$f" ] || set -- "$@" "supabase/$f"; done
 envoie -R "$@"
 rm -f supabase/coffre.cle supabase/roles.sql supabase/fichiers.attributs
-echo "$jour" >sauvegardes/.copie-jour
-touch sauvegardes/.copie-externe # la veille regarde cette date
+echo "$jour" >journaux/.copie-jour
+# La veille regarde cette date. Le dossier appartient à la console : on y pose un fichier neuf, sans suivre un lien qui mènerait ailleurs.
+touch journaux/.copie-externe
+mv -fT journaux/.copie-externe sauvegardes/.copie-externe
 echo "Copie faite vers $VERS le $(date '+%d/%m/%Y à %H:%M')"

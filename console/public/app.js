@@ -190,7 +190,9 @@ const sauver = essaie(async () => { await api('POST', 'sauvegardes'); dire('Sauv
 /* ---------- tables ---------- */
 const guill = (x) => `"${x.replaceAll('"', '""')}"`;
 function csv(nom, colonnes, lignes) {
-  const c = (v) => (v === null ? '' : /[",;\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v); const a = h('a', { download: `${nom}.csv` });
+  // Excel lance ce qui commence par = + - @ : une apostrophe devant, sauf pour un nombre ou un téléphone.
+  const sur = (v) => (/^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s.,eE+-]+$/.test(v) ? `'${v}` : v);
+  const c = (x) => { const v = x === null ? '' : sur(String(x)); return /[",;\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v; }; const a = h('a', { download: `${nom}.csv` });
   a.href = URL.createObjectURL(new Blob(['\ufeff', [colonnes, ...lignes].map((l) => l.map(c).join(',')).join('\r\n')], { type: 'text/csv' })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 const GENRES = [['text', 'Texte'], ['bigint', 'Nombre entier'], ['numeric', 'Nombre à virgule'], ['boolean', 'Oui ou non'], ['timestamptz', 'Date et heure'], ['date', 'Date'], ['jsonb', 'JSON'], ['uuid references auth.users(id) on delete cascade', 'Un compte']];

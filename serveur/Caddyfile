@@ -41,5 +41,28 @@
 	}
 }
 
+# Studio s'ouvre avec le mot de passe que le navigateur renvoie tout seul : un autre site pourrait s'en servir pour lancer du SQL.
+# Une demande qui change quelque chose doit donc partir de Studio lui-même.
+(studio) {
+	@ailleurs {
+		not method GET HEAD OPTIONS
+		header Origin *
+		not header Origin {scheme}://{hostport}
+	}
+	@autresite {
+		not method GET HEAD OPTIONS
+		header Sec-Fetch-Site *
+		not header Sec-Fetch-Site same-origin
+	}
+	respond @ailleurs 403
+	respond @autresite 403
+	reverse_proxy api-gw:8000
+	header {
+		-Server
+		X-Frame-Options SAMEORIGIN
+		Strict-Transport-Security max-age=31536000
+	}
+}
+
 # Vos sites : un fichier par site dans le dossier sites/
 import /etc/caddy/sites/*.caddy

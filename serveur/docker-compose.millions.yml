@@ -8,16 +8,23 @@ x-journal: &journal
 
 services:
   # Studio s'allume avec COMPOSE_PROFILES=studio dans le .env (fait par l'installateur, sauf --sans-studio).
+  # Studio et meta obéissent sans mot de passe à qui les joint de l'intérieur, et imgproxy montre tout fichier.
+  # Ils vivent donc à part : une fonction qui va chercher une adresse donnée par un visiteur ne les atteint pas.
   studio:
     profiles: [studio]
+    networks: [tableau]
     logging: *journal
   meta:
     profiles: [studio]
+    networks: [tableau]
     logging: *journal
 
   # Seul Caddy est ouvert sur Internet. Docker passe à travers le pare-feu : ne publiez rien d'autre.
   api-gw:
     ports: !reset []
+    networks:
+      default: {}
+      tableau: {}
     logging: *journal
   supavisor:
     logging: *journal
@@ -35,14 +42,19 @@ services:
       GOTRUE_RATE_LIMIT_HEADER: X-Forwarded-For
 
   storage:
+    networks: [default, images]
     logging: *journal
     environment:
       FILE_SIZE_LIMIT: ${MILLIONS_FICHIER_MAX:-209715200}
 
-  db: { logging: *journal }
+  db:
+    networks: [default, tableau]
+    logging: *journal
   rest: { logging: *journal }
   realtime: { logging: *journal }
-  imgproxy: { logging: *journal }
+  imgproxy:
+    networks: [images]
+    logging: *journal
   functions: { logging: *journal }
 
   caddy:
@@ -76,6 +88,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
+    networks: [default, tableau, images] # elle regarde si chacun répond
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/sante"]
       interval: 10s
@@ -107,6 +120,7 @@ services:
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
     volumes:
       - ../sauvegardes:/sauvegardes
+      - ../code/serveur/supabase-ca.crt:/supabase-ca.crt:ro
     depends_on:
       db:
         condition: service_healthy
@@ -175,12 +189,17 @@ services:
       - ../code/serveur/sauvegarde.sh:/sauvegarde.sh:ro
       - ../code/serveur/lecture.sql:/lecture.sql:ro
       - ../code/serveur/transfert.sh:/transfert.sh:ro
+      - ../code/serveur/supabase-ca.crt:/supabase-ca.crt:ro
       - ../sauvegardes:/sauvegardes
     # Au premier démarrage, ces deux-là modifient encore la base : une sauvegarde prise à ce moment raterait.
     depends_on:
       db: { condition: service_healthy }
       auth: { condition: service_healthy }
       storage: { condition: service_healthy }
+
+networks:
+  tableau:
+  images:
 
 volumes:
   caddy-data:

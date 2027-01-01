@@ -103,7 +103,8 @@ async function corps(req, max = 1e6) {
   const morceaux = []; let n = 0;
   for await (const m of req) { n += m.length; if (n > max) refuse(413, 'Demande trop grosse.'); morceaux.push(m); }
   if (!n) return {};
-  try { return JSON.parse(Buffer.concat(morceaux)); } catch { refuse(400, 'Demande illisible.'); }
+  let d = null; try { d = JSON.parse(Buffer.concat(morceaux)); } catch {}
+  return d && typeof d === 'object' ? d : refuse(400, 'Demande illisible.');
 }
 async function interne(base, chemin, options = {}) {
   let r;
@@ -271,10 +272,13 @@ async function acces(schema, nom, ouvrir) {
 /** Lance une requête sans garder tout son résultat en mémoire : les premières lignes, et le compte des autres. */
 const parFlot = (c, demande, max) => new Promise((ok, non) => {
   const q = new pg.Query({ ...demande, rowMode: 'array' }); let de = null; let rows = []; let vues = 0; let poids = 0;
+  let recu = 0; // depuis la dernière ligne
+  // Une seule valeur peut peser un demi-gigaoctet : on raccroche avant que la mémoire de la console y passe.
+  c.connection.stream.on('data', (x) => { recu += x.length; if (recu > 32e6) { clearTimeout(garde); c.connection.stream.destroy(); non(new Erreur(413, 'La réponse est trop lourde. Demandez moins de lignes ou de colonnes.')); } });
   const garde = setTimeout(() => { c.connection.stream.destroy(); non(new Erreur(503, 'La base ne répond pas.')); }, 45000);
   q.on('row', (l, r) => {
     if (r !== de) { de = r; rows = []; vues = 0; poids = 0; }
-    vues++; if (rows.length < max && poids < 16e6) { rows.push(l); for (const v of l) poids += v?.length ?? 8; }
+    recu = 0; vues++; if (rows.length < max && poids < 16e6) { rows.push(l); for (const v of l) poids += v?.length ?? 8; }
   });
   q.on('error', (e) => { clearTimeout(garde); non(e); });
   q.on('end', (r) => { clearTimeout(garde); const f = Array.isArray(r) ? r.at(-1) : r; ok({ fields: f.fields, command: f.command, rowCount: f.rowCount, rows: f === de ? rows : [], vues: f === de ? vues : 0 }); });
@@ -367,8 +371,8 @@ const demanderSauvegarde = async () => { await fsp.writeFile(path.join(conf.sauv
 async function mcp(req, res) {
   if (!conf.mcp) refuse(404, 'L’accès MCP est coupé.');
   const o = req.headers.origin; if (o && (!URL.canParse(o) || new URL(o).host !== req.headers.host)) refuse(403, 'Demande refusée.');
-  const ip = `mcp ${bloc(adresseDe(req))}`; freine(ip);
-  if (!egal(req.headers.authorization || '', `Bearer ${conf.mcp}`)) { note(ip); refuse(401, 'Jeton MCP incorrect.'); }
+  const ip = `mcp ${bloc(adresseDe(req))}`; // le bon jeton passe toujours : 64 caractères au hasard ne se devinent pas
+  if (!egal(req.headers.authorization || '', `Bearer ${conf.mcp}`)) { freine(ip); note(ip); refuse(401, 'Jeton MCP incorrect.'); }
   echecs.delete(ip);
   if (req.method !== 'POST') { res.setHeader('allow', 'POST'); refuse(405, 'Utilisez POST.'); }
   await repondreMcp(req, res, await corps(req), { etat, bilan: veille.bilan, plan, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, doublon, commandes, ecriture: conf.mcpEcrit });

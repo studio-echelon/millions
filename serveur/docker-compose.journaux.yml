@@ -1,6 +1,7 @@
 # Avec --journaux : la même limite pour les deux services qui ramassent les journaux.
 services:
   analytics:
+    networks: [default, tableau] # Studio y lit les journaux
     logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
   vector:
     logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }

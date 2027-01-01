@@ -27,8 +27,8 @@ test('failles d’accès repérées', async () => {
   await c.query(`grant usage on schema public to anon, authenticated; create table fuite(id int primary key, secret text); grant select on fuite to anon;
     create table ouverte(id int primary key); alter table ouverte enable row level security; grant insert on ouverte to anon; create policy tout on ouverte for insert to anon with check (true);
     create view liste_comptes as select email from auth.users; grant select on liste_comptes to anon; create view saine with (security_invoker=on) as select 1 un; grant select on saine to anon;
-    create table compteur(id serial primary key); select setval('compteur_id_seq', 2000000000); create table interne(id int);`);
-  const l = await cles(); for (const k of ['sans-protection:fuite', 'ecriture-libre:ouverte (tout)', 'vue-ouverte:liste_comptes', 'compteur-plein:compteur_id_seq', 'sans-cle:interne', 'lien-sans-index:scenes.projet_id']) assert.ok(l.includes(k), `${k} absent de ${l}`);
+    create table compteur(id serial primary key); select setval('compteur_id_seq', 2000000000); create table interne(id int); create function appelle() returns text language sql as $f$ select 'Bearer eyJaaaaaaaaaaaa.bbbbbbbbbbbbbb.cccccccccccc'::text; $f$;`);
+  const l = await cles(); for (const k of ['sans-protection:fuite', 'ecriture-libre:ouverte (tout)', 'vue-ouverte:liste_comptes', 'compteur-plein:compteur_id_seq', 'sans-cle:interne', 'lien-sans-index:scenes.projet_id', 'cle-en-dur:La fonction appelle']) assert.ok(l.includes(k), `${k} absent de ${l}`);
   assert.ok(!l.includes('vue-ouverte:saine')); assert.ok(!l.some((k) => k.startsWith('sans-protection:') && k !== 'sans-protection:fuite'));
   await attend(() => recues.join().includes('URGENT : La table fuite est ouverte à tout Internet'), 'alerte de faille');
   const x = await mcp('bilan'); assert.match(x.verdict, /urgent/); assert.equal(x.problemes[0].gravite, 'urgent');

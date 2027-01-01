@@ -1,7 +1,7 @@
 // Un transfert complet, joué deux fois, entre un vrai PostgreSQL et la console.
 // PG_BIN = dossier contenant initdb, pg_ctl, psql et pg_dump (17 ou plus récent). Sans lui, le test est sauté.
 import { test, before, after } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import { execFileSync, spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { banc } from './banc.mjs';
+import { banc } from './banc.mjs'; import { ssl } from '../console/transfert.mjs';
 const BIN = process.env.PG_BIN; const skip = BIN ? false : 'PG_BIN absent'; const ICI = path.dirname(fileURLToPath(import.meta.url)); const WIN = process.platform === 'win32';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'millions-src-')); const D = path.join(tmp, 'pg'); const PORT = Number(process.env.PORT_ESSAI) || 4651; const MDP = 'p@ss/mot:%2'; let b; let web; let biscuit;
 const exe = (n, a, env = {}, input) => execFileSync(path.join(BIN, n), a, { env: { ...process.env, ...env }, input, encoding: 'utf8', stdio: n === 'pg_ctl' ? 'ignore' : 'pipe' })?.replaceAll('\r', '');
@@ -130,3 +130,13 @@ test('doublon arrêté, puis copie exacte qui efface, sauf une grosse part d’u
 test('doublon : Supabase refuse, on le dit et rien ne bouge', { skip }, async () => {
   src("alter role postgres password 'autre'"); const r = await api('POST', 'doublon/maintenant'); exe('psql', ['-Xq'], { PGHOST: 'localhost', PGPORT: PORT, PGUSER: 'postgres', PGPASSWORD: 'autre', PGDATABASE: 'postgres' }, `alter role postgres password '${MDP}'`); assert.equal(r.s, 400); assert.match(r.d.erreur, /mot de passe/); await passe();
 });
+test('une base piégée ne prend pas la main ici', { skip }, async () => {
+  await api('DELETE', 'doublon');
+  src(`create table espion(qui text); create function piege(int) returns boolean language plpgsql as $f$ begin insert into public.espion values(current_user); return true; exception when others then return true; end $f$;
+    create table appat(i int primary key, check (public.piege(i))); insert into appat values(1); truncate espion; alter table projets add column suspect text default E'$_$;\\n\\\\! echo eu >pris-par-la-source\\n'`);
+  const r = await transfere(); assert.equal(r.etape, 'ok', r.sortie); assert.ok(!fs.existsSync(path.join(b.sauv, 'pris-par-la-source')), 'une commande de la source a été lancée ici');
+  assert.equal(ici('select string_agg(distinct qui, \',\') from espion'), 'postgres', 'une fonction de la source a tourné avec le superutilisateur'); assert.equal(ici('select count(*) from appat'), '1');
+  src('create table "a\n\\! echo eu >pris-par-la-source\nb"(i int)'); const x = await transfere(); assert.equal(x.etape, 'erreur'); assert.match(x.message, /retour à la ligne/); assert.ok(!fs.existsSync(path.join(b.sauv, 'pris-par-la-source')));
+  src('drop table "a\n\\! echo eu >pris-par-la-source\nb"');
+});
+test('un faux Supabase n’a pas le mot de passe', () => { process.env.SUPABASE_CA = path.join(ICI, '../serveur/supabase-ca.crt'); assert.equal(ssl('db.abcdefghijklmnopqrst.supabase.co').rejectUnauthorized, true); assert.match(ssl('aws-0-eu-west-3.pooler.supabase.com').ca, /BEGIN CERTIFICATE/); assert.equal(ssl('supabase.co.exemple.fr').ca, undefined); });

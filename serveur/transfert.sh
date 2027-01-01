@@ -2,6 +2,8 @@
 # Copie une base Supabase vers celle-ci. Lancé par sauvegarde.sh quand la console dépose le fichier .transfert.
 # L'ancienne base est seulement lue. Ici, rien n'est supprimé : on ajoute, et on met à jour les lignes de même clé.
 # Peut être relancé autant de fois qu'on veut.
+# On ne fait pas confiance à l'autre base : ses textes passent par psql sous \restrict (aucune commande \), et ses définitions
+# et ses données entrent avec « postgres », jamais avec le superutilisateur. Une contrainte piégée là-bas ne commande donc rien ici.
 # Première ligne de .transfert : maj, garder, doublon (ne prend que ce qui a changé, puis compare) ou copie (doublon qui efface aussi).
 cd /sauvegardes || exit 1
 umask 077
@@ -13,7 +15,12 @@ T=$(mktemp -d)
 trap 'rm -rf "${T:?}"' EXIT
 
 dit() { printf '%s\n' "$1"; } # « echo » de certains shells s'arrête à \c
-ancienne() { PGHOST="$H" PGPORT="$P" PGUSER="$N" PGPASSWORD="$M" PGDATABASE="$B" PGSSLMODE="${TRANSFERT_SSL:-require}" PGCONNECT_TIMEOUT=15 "$@"; }
+# Chez Supabase, on vérifie que c'est bien Supabase qui répond : sans ça, quelqu'un sur le trajet pourrait prendre le mot de passe.
+SSL=${TRANSFERT_SSL:-require} CA=
+case "$SSL $H" in 'require '*.supabase.co | 'require '*.supabase.com) SSL=verify-full CA=${SUPABASE_CA:-/supabase-ca.crt} ;; esac
+ancienne() { PGHOST="$H" PGPORT="$P" PGUSER="$N" PGPASSWORD="$M" PGDATABASE="$B" PGSSLMODE="$SSL" PGSSLROOTCERT="$CA" PGOPTIONS='' PGCONNECT_TIMEOUT=15 "$@"; }
+maitre() { PGUSER=$MAITRE PGOPTIONS='-c search_path=pg_catalog' "$@"; } # le superutilisateur, seulement pour les tables de Supabase, et sourd aux fonctions de la base
+verrou() { printf '\\restrict %s\n' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; }
 # « row_security = off » : un compte Supabase bridé échoue franchement, au lieu de ne montrer qu'une partie des lignes sans le dire.
 lire() { printf 'set default_transaction_read_only = on; set statement_timeout = 0; set row_security = off;\n%s;\n' "$1" | ancienne psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f -; }
 ecrire() { psql -Xq -v VERBOSITY=verbose "$@"; } # continue après une erreur, le tri se fait dans remarques
@@ -41,6 +48,11 @@ etat sauvegarde 0 0 ''
 # En doublon, les sauvegardes régulières suffisent après le premier passage.
 [ -n "$SUIVI" ] && [ -f .doublon-tables ] || sh "${SAUVEGARDE:-/sauvegarde.sh}" une >/dev/null 2>&1 || rate "La sauvegarde de départ a raté, rien n'a été touché."
 
+MAITRE=${PGUSER:-supabase_admin}
+maitre psql -Xq -v ON_ERROR_STOP=1 -c 'grant set on parameter session_replication_role to postgres' >/dev/null 2>"$T/err" || rate "$(cat "$T/err")"
+export PGUSER=postgres
+verrou | psql -Xq -v ON_ERROR_STOP=1 >/dev/null 2>&1 || rate "psql est trop ancien pour lire une autre base sans risque. Mettez à jour : millions mettre-a-jour supabase"
+
 etat structure 0 0 ''
 {
 	for s in $INTERNES; do echo "exclude schema \"$s\""; done
@@ -49,9 +61,10 @@ etat structure 0 0 ''
 ancienne pg_dump --schema-only --no-owner --no-publications --no-subscriptions --filter="$T/filtre" 2>"$T/err" >"$T/brut.sql" || rate "$(cat "$T/err")"
 # Les ouvertures automatiques des futures tables ne suivent pas : ici, une table neuve reste fermée à l'API.
 sed '/^ALTER DEFAULT PRIVILEGES /d' "$T/brut.sql" >"$T/schema.sql"
-PGUSER=postgres ecrire -f "$T/schema.sql" >/dev/null 2>"$T/err"
+ecrire -f "$T/schema.sql" >/dev/null 2>"$T/err"
 remarques "$T/err"
 {
+	verrou
 	echo 'set client_min_messages = error;'
 	# Valeurs ajoutées à une liste de choix (enum).
 	lire "select format('alter type %I.%I add value if not exists %L%s;', n.nspname, t.typname, e.enumlabel, ' after ' || quote_literal(lag(e.enumlabel) over (partition by t.oid order by e.enumsortorder))) from pg_enum e join pg_type t on t.oid = e.enumtypid join pg_namespace n on n.oid = t.typnamespace where $AMOI order by t.oid, e.enumsortorder" &&
@@ -67,13 +80,21 @@ remarques "$T/err"
 	}; } &&
 	# Vos déclencheurs sur les comptes et vos règles sur les fichiers vivent dans des schémas de Supabase.
 	lire "select pg_get_triggerdef(t.oid) || ';' from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace x on x.oid = c.relnamespace join pg_proc p on p.oid = t.tgfoid join pg_namespace n on n.oid = p.pronamespace where not t.tgisinternal and x.nspname in ('auth','storage') and $AMOI" &&
-	lire "select format('create policy %I on storage.%I as %s for %s to %s%s%s;', policyname, tablename, permissive, cmd, (select string_agg(case when r = 'public' then 'public' else quote_ident(r) end, ',') from unnest(roles) r), ' using (' || qual || ')', ' with check (' || with_check || ')') from pg_policies where schemaname = 'storage'" &&
-	lire "select format('alter publication supabase_realtime add table %I.%I;', schemaname, tablename) from pg_publication_tables t join pg_publication p on p.pubname = t.pubname where t.pubname = 'supabase_realtime' and not p.puballtables"
+	lire "select format('create policy %I on storage.%I as %s for %s to %s%s%s;', policyname, tablename, permissive, cmd, (select string_agg(case when r = 'public' then 'public' else quote_ident(r) end, ',') from unnest(roles) r), ' using (' || qual || ')', ' with check (' || with_check || ')') from pg_policies where schemaname = 'storage'"
 } >"$T/suite.sql" 2>"$T/err" || rate "$(cat "$T/err")"
+lire "copy (select schemaname, tablename from pg_publication_tables t join pg_publication p on p.pubname = t.pubname where t.pubname = 'supabase_realtime' and not p.puballtables) to stdout" >"$T/direct" 2>"$T/err" || rate "$(cat "$T/err")"
 # Les colonnes d'avant, pour savoir lesquelles sont neuves : leur « obligatoire » se pose après l'arrivée des données.
 ICI_COLS="select format('%I.%I', n.nspname, c.relname), format('%I', a.attname) from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r','p') and a.attnum > 0 and not a.attisdropped and $AMOI"
 psql -XqAt -F "$US" -c "$ICI_COLS" >"$T/cols-avant" 2>/dev/null || :
 ecrire -f "$T/suite.sql" >/dev/null 2>"$T/err"
+remarques "$T/err"
+# Le temps réel : cette liste appartient au superutilisateur. Seuls des noms viennent de là-bas, et seules des tables d'ici y entrent.
+cat >"$T/direct.sql" <<'S'
+create temp table _d(s text, t text);
+\copy _d from pstdin
+select format('alter publication supabase_realtime add table %I.%I', n.nspname, c.relname) from _d join pg_namespace n on n.nspname = _d.s join pg_class c on c.relnamespace = n.oid and c.relname = _d.t and c.relkind in ('r','p') where not exists (select from pg_publication_rel r join pg_publication p on p.oid = r.prpubid where p.pubname = 'supabase_realtime' and r.prrelid = c.oid) \gexec
+S
+maitre psql -Xq -v VERBOSITY=verbose -f "$T/direct.sql" <"$T/direct" >/dev/null 2>"$T/err"
 remarques "$T/err"
 psql -XqAt -F "$US" -c "$ICI_COLS" 2>/dev/null | awk 'NR == FNR { vu[$0] = 1; next } !($0 in vu)' "$T/cols-avant" - >"$T/cols-neuves"
 
@@ -81,6 +102,7 @@ lire "copy (select n.nspname, c.relname, a.attname, a.attnum, a.attnotnull from 
 cat >"$T/plan.sql" <<'S'
 create temp table _c(s text, t text, c text, n int, o bool);
 \copy _c from pstdin
+do $$ begin if exists (select from _c where concat(s, t, c) ~ '[[:cntrl:]]') then raise exception 'une table ou une colonne a un retour à la ligne dans son nom : renommez-la sur Supabase'; end if; end $$;
 with k as (select _c.s, _c.t, _c.c, _c.n, r.oid, r.relkind, a.attidentity, exists (select from pg_index i where i.indrelid = r.oid and i.indisprimary and a.attnum = any(i.indkey)) cle, coalesce((select indnkeyatts from pg_index i where i.indrelid = r.oid and i.indisprimary), 0) ncle
   from _c left join pg_namespace n on n.nspname = _c.s left join pg_class r on r.relnamespace = n.oid and r.relname = _c.t and r.relkind in ('r','p') left join pg_attribute a on a.attrelid = r.oid and a.attname = _c.c and not a.attisdropped and a.attgenerated = '')
 select format('%I.%I', s, t), max(oid) is not null,
@@ -105,6 +127,8 @@ entre() { # ajoute les lignes de _h qui ne sont pas ici. « on conflict » refus
 	if [ "$differe" = t ]; then dit "insert into $table ($cols) overriding system value select $cols from _h where not exists (select 1 from $seul$table t where $cle);"
 	else dit "insert into $table ($cols) overriding system value select $cols from _h on conflict do nothing;"; fi
 }
+# Les tables des comptes et des fichiers sont à Supabase : il y faut le superutilisateur. Les vôtres s'en passent.
+charge() { case "$table" in auth.* | storage.*) maitre "$@" ;; *) "$@" ;; esac; }
 verse() { # verse maj|garder : une table, dans une seule transaction
 	{
 		dit 'begin; set local session_replication_role = replica;'
@@ -122,7 +146,7 @@ verse() { # verse maj|garder : une table, dans une seule transaction
 		dit 'commit;'
 	} >"$T/verse.sql"
 	rm -f "$T/coupe"
-	{ lire "copy (select $cols from only $table) to stdout" 2>"$T/err-lire" || : >"$T/coupe"; } | psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f "$T/verse.sql" >"$T/compte" 2>"$T/err" || return 1
+	{ lire "copy (select $cols from only $table) to stdout" 2>"$T/err-lire" || : >"$T/coupe"; } | charge psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f "$T/verse.sql" >"$T/compte" 2>"$T/err" || return 1
 	[ ! -f "$T/coupe" ] || { cp "$T/err-lire" "$T/err"; return 1; }
 }
 # --- Le doublon ---
@@ -180,9 +204,10 @@ tour() {
 	rm -f "$T/coupe" "$T/compte"
 	{ source_sql "$1" | ancienne psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f - 2>"$T/err-lire" || : >"$T/coupe"; } | {
 		IFS="$US" read -r neuf nla hla || exit 1
+		dit "$neuf $nla $hla" | grep -qE '^[0-9]+ [0-9]+ -?[0-9]+$' || exit 1 # recopiés dans une requête : des nombres, rien d'autre
 		printf '%s\037%s\n' "$neuf" "$nla" >"$T/tete"
 		ici_sql "$@" >"$T/verse.sql"
-		psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f "$T/verse.sql" >"$T/compte" 2>"$T/err"
+		charge psql -XqAt -F "$US" -v ON_ERROR_STOP=1 -f "$T/verse.sql" >"$T/compte" 2>"$T/err"
 	} || { [ ! -f "$T/coupe" ] || cp "$T/err-lire" "$T/err"; return 1; }
 	[ ! -f "$T/coupe" ] || { cp "$T/err-lire" "$T/err"; return 1; }
 	IFS="$US" read -r neuf nla <"$T/tete"
@@ -263,6 +288,7 @@ done 4<"$T/plan"
 
 etat finition "$total" "$total" ''
 {
+	verrou
 	echo 'set client_min_messages = error;'
 	# Les colonnes neuves deviennent obligatoires si elles le sont là-bas.
 	awk -F '\t' -v OFS="$US" '$5 == "t" { print $1, $2, $3 }' "$T/colonnes" | psql -XqAt -c 'create temp table _o(s text, t text, c text)' -c "\\copy _o from pstdin with (delimiter E'\\037')" -c "select format('%I.%I', s, t), format('%I', c) from _o" -F "$US" 2>/dev/null | awk -F "$US" 'NR == FNR { neuve[$0] = 1; next } $0 in neuve { print "alter table " $1 " alter column " $2 " set not null;" }' "$T/cols-neuves" -

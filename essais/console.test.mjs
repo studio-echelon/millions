@@ -31,6 +31,9 @@ test('ouvrir une table active la protection', async () => {
   assert.equal((await ap('POST', 'acces/public/messages', { ouvrir: true })).s, 200); t = (await ap('GET', 'tables')).d.find((x) => x.nom === 'messages'); assert.ok(t.api && t.rls);
   await ap('POST', 'acces/public/messages', { ouvrir: false }); t = (await ap('GET', 'tables')).d.find((x) => x.nom === 'messages'); assert.equal(t.api, false);
 });
+test('demande vide ou réponse énorme : un refus clair, pas une panne', async () => {
+  for (const d of [null, 0, 'x', true]) assert.equal((await ap('POST', 'requete', d)).s, 400); const r = await ap('POST', 'requete', { sql: "select repeat('x', 90000000)" }); assert.equal(r.s, 413, r.d.erreur); assert.equal((await ap('POST', 'requete', { sql: 'select 1 un' })).d.lignes[0][0], '1');
+});
 test('requêtes', async () => {
   let r = await ap('POST', 'requete', { sql: 'select 1 a, null b; select generate_series(1,900) n' }); assert.equal(r.d.total, 900); assert.equal(r.d.lignes.length, 500);
   r = await ap('POST', 'requete', { sql: 'delete from projets' }); assert.equal(r.s, 400); assert.match(r.d.erreur, /Lecture seule/);

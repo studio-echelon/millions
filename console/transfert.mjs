@@ -1,10 +1,13 @@
 // Transfert depuis Supabase. La base est copiée par serveur/transfert.sh, dans le conteneur sauvegarde.
 // Ici : le contrôle des accès, puis la copie des fichiers. Rien n'est supprimé, ni là-bas ni ici.
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 
-const SSL = process.env.MILLIONS_TRANSFERT_SSL === 'disable' ? false : { rejectUnauthorized: false }; // Supabase signe avec sa propre autorité
+const MODE = process.env.MILLIONS_TRANSFERT_SSL || 'require';
+/** Supabase signe avec sa propre autorité : on la connaît, et on refuse quiconque se ferait passer pour lui. Une autre base est seulement chiffrée. */
+export const ssl = (hote) => (MODE === 'disable' ? false : MODE === 'require' && /\.supabase\.(co|com)$/.test(hote) ? { ca: fs.readFileSync(process.env.SUPABASE_CA || '/supabase-ca.crt', 'utf8'), rejectUnauthorized: true } : { rejectUnauthorized: false });
 
 /** Découpe l'adresse, même si le mot de passe contient des @ ou des / non encodés. */
 export function decoupe(texte) {
@@ -12,7 +15,7 @@ export function decoupe(texte) {
   if (!m || /[\r\n\0]/.test(m[2])) return null;
   let mdp = m[2]; try { mdp = decodeURIComponent(mdp); } catch {}
   const pooler = /\.pooler\.supabase\.com$/i.test(m[3]);
-  return { utilisateur: decodeURIComponent(m[1]), mdp, hote: m[3], port: Number(pooler ? 5432 : m[4] || 5432), base: m[5], ref: /^postgres\.([a-z0-9]{15,25})$/.exec(m[1])?.[1] || /^db\.([a-z0-9]{15,25})\.supabase\.co$/i.exec(m[3])?.[1] || null };
+  return { utilisateur: decodeURIComponent(m[1]), mdp, hote: m[3].toLowerCase(), port: Number(pooler ? 5432 : m[4] || 5432), base: m[5], ref: /^postgres\.([a-z0-9]{15,25})$/.exec(m[1])?.[1] || /^db\.([a-z0-9]{15,25})\.supabase\.co$/i.exec(m[3])?.[1] || null };
 }
 
 export function creerTransfert({ dossier, stockage, cle, bassin, refuse }) {
@@ -48,6 +51,7 @@ export function creerTransfert({ dossier, stockage, cle, bassin, refuse }) {
           const x = deja.get(cleDe(f)); if (x && (d.garder || (x.taille === f.taille && x.date >= f.date))) continue;
           const url = `/object/${[f.seau, ...f.nom.split('/')].map(encodeURIComponent).join('/')}`;
           try {
+            if ([f.seau, ...f.nom.split('/')].some((x) => x === '..' || x === '.')) throw new Error('nom piégé, laissé de côté');
             const r = await fetch(`${a.adresse}/storage/v1${url}`, { headers: a.entetes }); if (!r.ok) throw new Error(`lecture refusée (${r.status})`);
             const e = await fetch(stockage + url, { method: 'POST', body: r.body, duplex: 'half', headers: { authorization: `Bearer ${cle}`, apikey: cle, 'content-type': f.type || 'application/octet-stream', 'cache-control': f.cache || 'max-age=3600', 'x-upsert': 'true' } });
             if (!e.ok) throw new Error(`écriture refusée (${e.status}) ${(await e.text()).slice(0, 120)}`);
@@ -68,14 +72,14 @@ export function creerTransfert({ dossier, stockage, cle, bassin, refuse }) {
     if (/^\[.*\]$/.test(b.mdp)) refuse(400, 'Remplacez [YOUR-PASSWORD] par le mot de passe de la base.');
     occupe = true;
     try {
-      const a = { pg: { host: b.hote, port: b.port, user: b.utilisateur, password: b.mdp, database: b.base, ssl: SSL, connectionTimeoutMillis: 15000 } };
+      const a = { pg: { host: b.hote, port: b.port, user: b.utilisateur, password: b.mdp, database: b.base, ssl: ssl(b.hote), connectionTimeoutMillis: 15000 } };
       const c = new pg.Client(a.pg); c.on('error', () => {});
       try { await c.connect(); await c.query('select 1 from auth.users limit 1'); } catch (e) {
-        refuse(400, e.code === '28P01' || /password|SASL/i.test(e.message) ? 'Supabase refuse ce mot de passe.' : /ENOTFOUND|ENETUNREACH|EHOSTUNREACH|timeout/i.test(`${e.code} ${e.message}`) ? 'Supabase est injoignable à cette adresse. Prenez celle de « Session pooler », pas « Direct connection ».' : `Connexion à Supabase impossible : ${e.message}`);
+        refuse(400, /CERT|certificate/i.test(`${e.code} ${e.message}`) ? 'Ce serveur ne prouve pas qu’il est Supabase : je n’envoie pas le mot de passe. Vérifiez l’adresse.' : e.code === '28P01' || /password|SASL/i.test(e.message) ? 'Supabase refuse ce mot de passe.' : /ENOTFOUND|ENETUNREACH|EHOSTUNREACH|timeout/i.test(`${e.code} ${e.message}`) ? 'Supabase est injoignable à cette adresse. Prenez celle de « Session pooler », pas « Direct connection ».' : `Connexion à Supabase impossible : ${e.message}`);
       } finally { c.end().catch(() => {}); }
       if (d.cle) {
         a.adresse = String(d.adresse || (b.ref ? `https://${b.ref}.supabase.co` : '')).trim().replace(/\/+$/, ''); a.entetes = { apikey: d.cle.trim(), authorization: `Bearer ${d.cle.trim()}` };
-        if (!URL.canParse(a.adresse) || (SSL && !a.adresse.startsWith('https://'))) refuse(400, 'Indiquez aussi l’adresse du projet, en https://');
+        if (!URL.canParse(a.adresse) || (MODE !== 'disable' && !a.adresse.startsWith('https://'))) refuse(400, 'Indiquez aussi l’adresse du projet, en https://');
         const r = await fetch(`${a.adresse}/storage/v1/bucket`, { headers: a.entetes, signal: AbortSignal.timeout(15000) }).catch(() => null);
         if (!r?.ok) refuse(400, r ? 'Supabase refuse cette clé secrète.' : 'L’adresse du projet ne répond pas.');
       }

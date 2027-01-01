@@ -270,6 +270,23 @@ Les cartes ne passent jamais par votre serveur : la page est celle de Stripe. Re
 node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/modele.glb
 ```
 
+Mesuré sur une vraie installation, une machine GitHub de 2 cœurs et 8 Go qui jouait aussi les visiteurs : 250 personnes, une page et trois lectures dans la base chacune, toutes les 1 à 3 secondes. 4 937 demandes, aucune ratée, 95 % servies en moins de 10 ms, 2,2 Go de mémoire pris. Entre un vrai visiteur et votre serveur, il faut ajouter le trajet sur Internet.
+
+## Ce qu'on lui a fait subir
+
+Rejoué à chaque envoi sur GitHub, sur une installation neuve :
+
+| Panne provoquée | Résultat |
+|---|---|
+| Les 15 services tués un par un, puis tous au même instant | Tout revient seul, en 45 s environ |
+| Base tuée trois fois pendant que 40 personnes écrivent | 8 694 écritures confirmées, aucune perdue. Pendant la panne, le site reçoit des refus et doit réessayer |
+| Docker redémarré | Tout revient seul, en 40 s |
+| Disque rempli jusqu'au dernier octet | Réglages, clés et données intacts, ça repart dès qu'il y a de la place |
+| Mise à jour cassée | L'ancienne version revient seule |
+| Serveur effacé | Reconstruit depuis la copie externe, avec les mêmes clés, comptes et fichiers |
+
+Les attaques sont dans [SECURITY.md](SECURITY.md).
+
 ## Tous les jours
 
 | Besoin | Commande |
