@@ -22,16 +22,16 @@ etat() { printf '%s\037%s\037%s\037%s\n' "$1" "$2" "$3" "$4" >.te && publie .te 
 rate() { etat erreur 0 0 "$(echo "$1" | tr '\n\037' '  ' | cut -c1-400)"; echo "Transfert arrêté : $1" >&2; exit 1; }
 # Ce qui existe déjà ici n'est pas une erreur, le reste est montré dans la console.
 remarques() { grep 'ERROR:' "$1" | grep -vE 'ERROR: +(42P07|42710|42723|42P06|42P16|42701):' | sed 's/^.*ERROR: *[0-9A-Z]*: *//' | sort -u >>.tr; }
-# Ce qui se compare d'une base à l'autre : le nom, puis l'empreinte de la définition.
-OBJETS="select 'La fonction ' || format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) q, md5(concat_ws('|', regexp_replace(p.prosrc, '[[:space:]]+', '', 'g'), p.prosecdef, p.provolatile, p.proconfig::text)) d from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.prokind in ('f','p') and AMOI and not exists (select from pg_depend x where x.objid = p.oid and x.deptype = 'e')
-union all select 'La règle ' || format('%I sur %I.%I', policyname, schemaname, tablename), md5(regexp_replace(concat_ws('|', permissive, cmd, roles::text, qual, with_check), '[[:space:]]+', '', 'g')) from pg_policies join pg_namespace n on n.nspname = schemaname where AMOI or schemaname = 'storage'
-union all select 'L’index ' || format('%I.%I', n.nspname, c.relname), md5(pg_get_indexdef(i.indexrelid)) from pg_index i join pg_class c on c.oid = i.indexrelid join pg_namespace n on n.oid = c.relnamespace where AMOI
-union all select 'Le déclencheur ' || format('%I sur %I.%I', t.tgname, n.nspname, c.relname), md5(pg_get_triggerdef(t.oid)) from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace where not t.tgisinternal and AMOI"
 
 INTERNES="auth storage realtime _realtime _analytics _supabase supabase_functions supabase_migrations extensions graphql graphql_public vault pgsodium pgsodium_masks pgbouncer net cron pgtle pgmq_public repack"
 LISTE="'pg_catalog','information_schema'"
 for s in $INTERNES; do LISTE="$LISTE,'$s'"; done
 AMOI="n.nspname not in ($LISTE) and n.nspname not like 'pg\\_%'"
+# Ce qui se compare d'une base à l'autre : le nom, puis l'empreinte de la définition.
+OBJETS="select 'La fonction ' || format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) q, md5(concat_ws('|', regexp_replace(p.prosrc, '[[:space:]]+', '', 'g'), p.prosecdef, p.provolatile, p.proconfig::text)) d from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.prokind in ('f','p') and $AMOI and not exists (select from pg_depend x where x.objid = p.oid and x.deptype = 'e')
+union all select 'La règle ' || format('%I sur %I.%I', policyname, schemaname, tablename), md5(regexp_replace(concat_ws('|', permissive, cmd, roles::text, qual, with_check), '[[:space:]]+', '', 'g')) from pg_policies join pg_namespace n on n.nspname = schemaname where $AMOI or schemaname = 'storage'
+union all select 'L’index ' || format('%I.%I', n.nspname, c.relname), md5(pg_get_indexdef(i.indexrelid)) from pg_index i join pg_class c on c.oid = i.indexrelid join pg_namespace n on n.oid = c.relnamespace where $AMOI
+union all select 'Le déclencheur ' || format('%I sur %I.%I', t.tgname, n.nspname, c.relname), md5(pg_get_triggerdef(t.oid)) from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace where not t.tgisinternal and $AMOI"
 
 rm -f /sauvegardes/.transfert-tables
 : >.tr
@@ -275,9 +275,8 @@ etat finition "$total" "$total" ''
 ecrire -f "$T/fin.sql" >/dev/null 2>"$T/err"
 remarques "$T/err"
 # Une fonction, une règle ou un index modifié là-bas n'est pas remplacé ici sans vous : il est nommé.
-q=$(dit "$OBJETS" | awk -v a="$AMOI" '{ gsub(/AMOI/, a); print }')
-if [ -n "$SUIVI" ] && lire "$q" >"$T/la-bas" 2>/dev/null && psql -XqAt -F "$US" -c "$q" >"$T/chez-nous" 2>/dev/null; then
-	awk -F "$US" 'NR == FNR { d[$1] = $2; next } !($1 in d) { print $1 " : absent ici" } ($1 in d) && d[$1] != $2 { print $1 " : différent ici, à reprendre à la main si Supabase a changé" }' "$T/chez-nous" "$T/la-bas" | sort | head -n 40 >>.tr
+if [ -n "$SUIVI" ] && lire "$OBJETS" >"$T/la-bas" 2>/dev/null && psql -XqAt -F "$US" -c "$OBJETS" >"$T/chez-nous" 2>/dev/null; then
+	awk -F "$US" 'FILENAME == ARGV[1] { d[$1] = $2; next } !($1 in d) { print $1 " : absent ici" } ($1 in d) && d[$1] != $2 { print $1 " : différent ici, à reprendre à la main si Supabase a changé" }' "$T/chez-nous" "$T/la-bas" | sort | head -n 40 >>.tr
 fi
 [ -z "$SUIVI" ] || publie .td .doublon-tables
 publie .tt .transfert-tables
