@@ -26,4 +26,18 @@ Ne créez pas de ticket public. Dans l'onglet **Security** du dépôt, choisisse
 - Relire vos Edge Functions. Supabase leur donne toutes les clés : une fonction prise par un pirate lui donne tout.
 - Ne pas écrire de clé dans une fonction SQL ou un déclencheur : tout accès en lecture la voit. La console vous prévient.
 
-Aucun logiciel n'est inviolable. Les attaques rejouées à chaque envoi sont dans `essais/attaque.mjs`, les pannes provoquées dans `essais/casse.mjs`.
+## Ce qui est attaqué à chaque envoi
+
+Sur une installation neuve, `essais/attaque.mjs` essaie d'entrer :
+
+- par chaque adresse de la console sans mot de passe, et par les portes de service de Supabase ;
+- avec des clés falsifiées, ou les clés d'exemple de Supabase ;
+- en tant que visiteur connecté, pour lire ou changer ce qui est à un autre ;
+- avec l'accès de Claude, pour écrire, ou lire un mot de passe, un jeton ou le Vault ;
+- depuis un autre site ouvert dans le navigateur de l'administrateur ;
+- depuis une fonction, vers les outils internes ;
+- en devinant les mots de passe, en envoyant 3 000 demandes tordues, des envois énormes et 600 connexions qui traînent.
+
+Une base source piégée est jouée dans `essais/transfert.test.mjs`, et les pannes dans `essais/casse.mjs`.
+
+Aucun logiciel n'est inviolable, et personne d'extérieur n'a encore relu celui-ci. Ces essais couvrent Millions et la façon dont Supabase est branché, pas les failles des logiciels eux-mêmes ni celles de vos sites.

@@ -279,9 +279,10 @@ Rejoué à chaque envoi sur GitHub, sur une installation neuve :
 | Panne provoquée | Résultat |
 |---|---|
 | Les 15 services tués un par un, puis tous au même instant | Tout revient seul, en 45 s environ |
-| Base tuée trois fois pendant que 40 personnes écrivent | 8 694 écritures confirmées, aucune perdue. Pendant la panne, le site reçoit des refus et doit réessayer |
-| Docker redémarré | Tout revient seul, en 40 s |
+| Base tuée trois fois pendant que 40 personnes écrivent | Trois passages, de 8 694 à 16 941 écritures confirmées, aucune perdue. Pendant la panne, le site reçoit des refus et doit réessayer |
+| Docker redémarré | Tout revient seul, en moins d'une minute |
 | Disque rempli jusqu'au dernier octet | Réglages, clés et données intacts, ça repart dès qu'il y a de la place |
+| Après tout ça, relecture de la base page par page | 382 index et toutes les tables, aucun défaut |
 | Mise à jour cassée | L'ancienne version revient seule |
 | Serveur effacé | Reconstruit depuis la copie externe, avec les mêmes clés, comptes et fichiers |
 
