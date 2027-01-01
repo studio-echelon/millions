@@ -2,6 +2,14 @@
 # La seule commande à connaître sur ce serveur. « millions aide » montre tout.
 set -eu
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+if [ "${1:-}" = -p ]; then # un autre projet du même serveur
+	M=/opt/millions/projets/$(basename "${2:-.}")
+	[ -f "$M/code/outils/millions" ] || { echo "Erreur : pas de projet « ${2:-} ». La liste : millions projets" >&2; exit 1; }
+	shift 2
+	MILLIONS_RACINE=$M
+	export MILLIONS_RACINE
+	exec sh "$M/code/outils/millions" "$@"
+fi
 . "${MILLIONS_RACINE:-/opt/millions}/code/outils/commun.sh"
 
 aide() {
@@ -14,8 +22,12 @@ millions arreter | demarrer    éteint ou rallume tout, sans rien perdre
 millions sauvegarder           une sauvegarde tout de suite
 millions sauvegardes           la liste
 millions restaurer FICHIER     remet la base comme dans cette sauvegarde (ou « derniere »)
-millions copie U@SERVEUR PORT  branche une copie ailleurs, toutes les heures
+millions revenir               de quand à quand on peut revenir en arrière
+millions revenir 'DATE HEURE'  remet la base comme à cette minute ('2027-01-31 14:32')
+millions copie U@SERVEUR PORT  branche une copie ailleurs, à jour à quelques secondes près
 millions copie                 la lance maintenant
+millions secours U@SERVEUR     prépare un second serveur, prêt à prendre la suite (« millions secours » : où il en est)
+millions secours prendre       sur le second : il devient le serveur de vos sites
 
 millions reglages              ouvre les réglages, puis les applique
 millions regler NOM VALEUR     change un réglage et l'applique
@@ -26,6 +38,11 @@ millions claude                ce que Claude a le droit de faire ici (« claude 
 millions sites                 vérifie et met en ligne le dossier sites/
 millions mot-de-passe          les accès à la console et à Studio
 
+millions projets               les projets de ce serveur
+millions projet creer NOM      un de plus, avec sa base et ses clés (« --copie-de principal » : une copie d'essai)
+millions projet changements | publier | retirer NOM
+millions -p NOM …              toutes ces commandes, pour ce projet-là
+
 millions mettre-a-jour DOSSIER   Millions, depuis un dossier du projet
 millions mettre-a-jour supabase  les logiciels de Supabase, avec leur script officiel
 A
@@ -34,9 +51,34 @@ age() {
 	m=$((($(date +%s) - $1) / 60))
 	if [ $m -lt 120 ]; then echo "$m min"; elif [ $m -lt 2880 ]; then echo "$((m / 60)) h"; else echo "$((m / 1440)) jours"; fi
 }
+continu() { # le journal continu : revenir à la minute
+	e=$(sed -n 's/^etat=//p' "$R/sauvegardes/continu/etat" 2>/dev/null) j=$(sed -n 's/^jusque=//p' "$R/sauvegardes/continu/etat" 2>/dev/null)
+	m=$(sed -n 's/^message=//p' "$R/sauvegardes/continu/etat" 2>/dev/null)
+	if [ "$e" = erreur ]; then souci "le retour à la minute ne marche plus : $m. Lire : millions journaux continu"
+	elif [ "${j:-0}" = 0 ]; then echo "Retour à la minute : ${m:-se prépare}"
+	elif [ $(($(date +%s) - j)) -gt 900 ]; then souci "le journal continu est arrêté depuis $(age "$j"). Lire : millions journaux continu"
+	else echo "Retour à la minute : possible jusqu'à il y a $(($(date +%s) - j)) s"; fi
+	[ ! -d volumes/db/data.avant ] || echo "Base d'avant le dernier retour : gardée, $(du -sh volumes/db/data.avant | cut -f 1) (millions revenir oublier)"
+}
 souci() { SOUCIS="$SOUCIS
   - $1"; }
+secours() { # le second serveur, prêt à prendre la suite
+	f=$R/sauvegardes/.secours
+	[ -f "$f" ] || return 0
+	e=$(sed -n 's/^etat=//p' "$f") v=$(sed -n 's/^vu=//p' "$f") m=$(sed -n 's/^message=//p' "$f")
+	if [ $(($(date +%s) - ${v:-0})) -gt 600 ]; then souci "le serveur de secours ne donne plus de nouvelles depuis $(age "${v:-0}")"
+	elif [ "$e" = ok ]; then
+		echo "Serveur de secours : prêt à prendre la suite"
+		[ -z "$m" ] || souci "le serveur de secours : $m"
+	elif [ "$e" = prepare ]; then echo "Serveur de secours : se prépare, $m"
+	else souci "le serveur de secours est en panne : $m"; fi
+}
 etat() {
+	if [ -f "$R/journaux/.remplace" ]; then
+		echo "Le serveur de secours ($(valeur MILLIONS_COPIE_VERS)) a pris la suite. Celui-ci s'est arrêté, et c'est voulu : ne le remettez pas en ligne."
+		echo "Sa base et ses fichiers sont gardés. Une fois l'autre vérifié, remettez cette machine à neuf : elle peut devenir le secours à son tour."
+		return
+	fi
 	SOUCIS='' n=0 bons=0
 	vus=$(docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}')
 	for s in $(docker compose config --services | sort); do
@@ -78,14 +120,18 @@ etat() {
 		[ "$(date +%s)" -lt $((p + marge)) ] || souci "les sauvegardes ont pris du retard. Lire : millions journaux sauvegarde"
 	else souci "aucune sauvegarde. Lancer : millions sauvegarder"; fi
 	[ ! -f "$R/sauvegardes/.erreur" ] || souci "la dernière sauvegarde a raté : $(head -c 200 "$R/sauvegardes/.erreur" | tr '\n' ' ')"
+	continu
 	if [ -f "$R/sauvegardes/.copie-externe" ]; then
 		t=$(stat -c %Y "$R/sauvegardes/.copie-externe")
 		echo "Copie ailleurs : il y a $(age "$t")"
+		t2=$(stat -c %Y "$R/journaux/.copie-continu" 2>/dev/null || echo 0)
+		if [ $(($(date +%s) - t2)) -lt 300 ]; then echo "  et la base, il y a $(($(date +%s) - t2)) s"; else souci "le journal de la base ne part plus ailleurs. Lire : $R/journaux/copie.log"; fi
 		[ $(($(date +%s) - t)) -lt 180000 ] || souci "la copie ailleurs est en retard. Lire : $R/journaux/copie.log"
 	else echo "Copie ailleurs : pas encore branchée (millions copie)"; fi
+	secours
 	[ "$(valeur SMTP_HOST)" != supabase-mail ] || echo "Courriels : pas encore réglés, aucune inscription ne se confirme (millions reglages, lignes SMTP_)"
 	echo "Version : Millions $(cat "$R/code/VERSION"), Supabase $(sed -n 's/^ref=self-hosted\///p' .supabase-version)"
-	[ ! -d /run/systemd/system ] || systemctl is-active -q millions-ouvrier.path || souci "la console ne peut plus rien régler : systemctl enable --now millions-ouvrier.path"
+	[ ! -d /run/systemd/system ] || systemctl is-active -q "millions-ouvrier$SUITE.path" || souci "la console ne peut plus rien régler : systemctl enable --now millions-ouvrier$SUITE.path"
 	# Le serveur autour de Millions : des conseils, pas des pannes.
 	! sshd -T 2>/dev/null | grep -qi '^passwordauthentication yes' || echo "Conseil : SSH accepte encore les mots de passe, des robots les essaient jour et nuit. Remède dans $R/CLAUDE.md"
 	apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q '"1"' || echo "Conseil : les mises à jour de sécurité du système ne se font pas seules. Remède dans $R/CLAUDE.md"
@@ -126,6 +172,15 @@ sites() { # vérifie d'abord : une faute dans un fichier ne coupe rien
 
 ordre=${1:-etat}
 [ $# = 0 ] || shift
+# Courant coupé au milieu d'un retour en arrière : on le finit avant toute chose.
+[ ! -f "$R/journaux/.echange" ] || [ "$ordre" = revenir ] || sh "$R/code/outils/revenir.sh" finir || true
+if [ -n "$(valeur MILLIONS_SECOURS)" ]; then
+	case "$ordre" in
+		etat) ordre=secours ;;
+		secours | mot-de-passe | aide | -h | --help) ;;
+		*) stop "ce serveur attend de prendre la suite d'un autre, rien n'y tourne encore. Où il en est : millions secours. Le mettre à jour se fait depuis l'autre : millions secours root@CELUI-CI" ;;
+	esac
+fi
 case "$ordre" in
 	etat) etat ;;
 	journaux) docker compose logs --tail 200 "$@" ;;
@@ -134,8 +189,12 @@ case "$ordre" in
 	demarrer | appliquer) appliquer ;;
 	sauvegarder) docker compose exec -T sauvegarde sh /sauvegarde.sh une </dev/null ;;
 	sauvegardes) (cd "$R/sauvegardes" && ls -1t base-*.dump 2>/dev/null | while read -r f; do echo "$f  $(du -h "$f" | cut -f1)"; done) ;;
+	projets) exec sh "$R/code/outils/projets.sh" "$@" ;;
+	projet) exec sh "$R/code/outils/projets.sh" "$@" ;;
+	revenir) exec sh "$R/code/outils/revenir.sh" "$@" ;;
 	restaurer) exec sh "$R/code/outils/restaurer.sh" "$@" ;;
 	copie) exec sh "$R/code/outils/copie-externe.sh" "$@" ;;
+	secours) exec sh "$R/code/outils/secours.sh" "$@" ;;
 	reglages)
 		[ -t 0 ] || stop "à lancer dans un terminal. Sinon : millions regler NOM VALEUR"
 		"${EDITOR:-nano}" .env
@@ -191,7 +250,11 @@ case "$ordre" in
 				docker compose pull --ignore-buildable
 				docker compose up -d --wait --wait-timeout 900 --force-recreate --remove-orphans
 				;;
-			*) [ -f "$1/installer.sh" ] && exec sh "$1/installer.sh" || stop "$1 n'est pas le dossier du projet Millions" ;;
+			*)
+				[ -f "$1/installer.sh" ] || stop "$1 n'est pas le dossier du projet Millions"
+				[ -z "$SUITE" ] || exec sh "$1/installer.sh" --projet "${SUITE#-}"
+				exec sh "$1/installer.sh"
+				;;
 		esac
 		;;
 	aide | -h | --help) aide ;;

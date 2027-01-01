@@ -55,6 +55,74 @@ jobs:
         run: sudo sh essais/mesure.sh "$GITHUB_WORKSPACE" "$(command -v node)"
       - if: failure()
         run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 60; tail -n 40 /opt/millions/journaux/*.log"
+  retour-a-la-minute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
+      - name: Installation
+        run: sudo sh installer.sh --local --discret
+      - name: Tout effacer, revenir, perdre le serveur
+        run: |
+          sudo systemctl start ssh || { sudo apt-get install -y -qq openssh-server && sudo systemctl start ssh; }
+          sudo "$(command -v node)" essais/retour.mjs "$GITHUB_WORKSPACE"
+      - if: failure()
+        run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 40; cat /opt/millions/sauvegardes/continu/etat; ls -lR /opt/millions/sauvegardes/continu | tail -40; tail -n 40 /opt/millions/journaux/*.log"
+  plusieurs-projets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Faire de la place sur la machine d'essai
+        run: sudo sh -c 'nohup rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc >/dev/null 2>&1 &'
+      - run: for n in '' boutique. essai.; do echo "127.0.0.1 api.${n}localhost console.${n}localhost studio.${n}localhost" | sudo tee -a /etc/hosts; done
+      - name: Installation
+        run: sudo sh installer.sh --local --discret
+      - name: Un second projet, une copie d'essai, publier, retirer
+        run: sudo "$(command -v node)" essais/projets.mjs "$GITHUB_WORKSPACE"
+      - if: failure()
+        run: sudo sh -c "docker ps -a; cat /opt/millions/sites/*.caddy; for d in /opt/millions /opt/millions/projets/*; do cd \$d/supabase && docker compose logs --tail 15; tail -n 30 \$d/journaux/*.log; done"
+  connexions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Faire de la place sur la machine d'essai
+        run: sudo sh -c 'nohup rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc >/dev/null 2>&1 &'
+      - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost keycloak" | sudo tee -a /etc/hosts
+      - name: Installation
+        run: sudo sh installer.sh --local --discret
+      - name: Autre compte, entreprise, téléphone, anti-robot, équipe
+        run: sudo "$(command -v node)" essais/connexions.mjs
+      - if: failure()
+        run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 60 auth console; docker logs --tail 40 keycloak; tail -n 40 /opt/millions/journaux/*.log"
+  secours:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        cas: [vivant, mort]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Faire de la place sur la machine d'essai
+        run: sudo sh -c 'nohup rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc >/dev/null 2>&1 &'
+      - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost" | sudo tee -a /etc/hosts
+      - name: Installation
+        run: sudo sh installer.sh --local --discret
+      - name: Un second serveur prend la suite (premier ${{ matrix.cas }})
+        run: sudo "$(command -v node)" essais/secours.mjs ${{ matrix.cas }}
+      - if: failure()
+        run: sudo sh -c "docker ps -a; tail -n 30 /opt/millions/journaux/*.log; docker exec second sh -c 'docker ps -a; docker logs --tail 30 supabase-secours; ls -la /root/millions /opt/millions; cat /root/millions/secours; tail -n 30 /opt/millions/journaux/*.log; cd /opt/millions/supabase && docker compose logs --tail 15'"
   attaque:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -100,14 +168,17 @@ jobs:
         run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 40"
   depuis-la-version-publiee:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { ancienne: [v0.2.0, v0.3.0] }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: { ref: v0.2.0, path: ancien }
+        with: { ref: '${{ matrix.ancienne }}', path: ancien }
       - run: echo "127.0.0.1 api.localhost console.localhost studio.localhost site.localhost" | sudo tee -a /etc/hosts
       - run: sudo sh essais/ipv6.sh adresse # le réseau est refait pendant la mise à jour
-      - name: De la 0.2.0 à cette version, sans rien perdre
+      - name: De la ${{ matrix.ancienne }} à cette version, sans rien perdre
         run: sudo sh essais/depuis.sh ancien "$GITHUB_WORKSPACE"
       - if: failure()
         run: sudo sh -c "cd /opt/millions/supabase && docker compose ps -a && docker compose logs --tail 40"

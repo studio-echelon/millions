@@ -34,7 +34,7 @@ async function api(methode, chemin, corps) {
   const brut = corps instanceof File;
   const r = await fetch(`/api/${chemin}`, { signal: brut ? undefined : AbortSignal.timeout(60000), method: methode, headers: { 'x-millions': '1', ...(corps && !brut ? { 'content-type': 'application/json' } : {}) }, body: corps ? (brut ? corps : JSON.stringify(corps)) : undefined }).catch(() => { throw new Error('Le serveur ne répond pas.'); });
   const d = await r.json().catch(() => ({}));
-  if (r.status === 401 && chemin !== 'entree') { entree(); throw Object.assign(new Error('Session terminée.'), { muet: true }); }
+  if (r.status === 401 && !['entree', 'invitation'].includes(chemin)) { entree(); throw Object.assign(new Error('Session terminée.'), { muet: true }); }
   if (!r.ok) throw Object.assign(new Error(d.erreur || 'Le serveur ne répond pas.'), { position: d.position });
   return d;
 }
@@ -63,18 +63,24 @@ const confirme = (titre, texte, valider, action) => fenetre(titre, h('p', null, 
 const champ = (nom, etiquette, props = {}, note) => h('label', { class: 'c' }, h('span', null, etiquette, note && h('small', null, note)), h('input', { class: 'champ', name: nom, autocomplete: 'off', ...props }));
 
 /* ---------- ossature ---------- */
-const PAGES = [['', 'Vue d’ensemble', 'house', vue], ['tables', 'Tables', 'table-2', pageTables], ['schema', 'Schéma', 'schema', pageSchema], ['requetes', 'Requêtes', 'square-terminal', requetes], ['comptes', 'Comptes', 'users', comptes], ['fichiers', 'Fichiers', 'folder', fichiers], ['sauvegardes', 'Sauvegardes', 'archive', sauvegardes], ['transfert', 'Transfert', 'download', transfert], ['commandes', 'Commandes', 'star', pageCommandes], ['branchement', 'Branchement', 'plug', branchement], ['reglages', 'Réglages', 'reglages', pageReglages]];
+const PAGES = [['', 'Vue d’ensemble', 'house', vue], ['tables', 'Tables', 'table-2', pageTables], ['schema', 'Schéma', 'schema', pageSchema], ['requetes', 'Requêtes', 'square-terminal', requetes], ['comptes', 'Comptes', 'users', comptes], ['fichiers', 'Fichiers', 'folder', fichiers], ['sauvegardes', 'Sauvegardes', 'archive', sauvegardes], ['transfert', 'Transfert', 'download', transfert, 3], ['commandes', 'Commandes', 'star', pageCommandes], ['branchement', 'Branchement', 'plug', branchement], ['projets', 'Projets', 'projets', pageProjets, 3], ['equipe', 'Équipe', 'equipe', pageEquipe, 3], ['reglages', 'Réglages', 'reglages', pageReglages, 3]];
+/** La personne qui regarde, et jusqu'où vont ses droits. Le serveur refuse de toute façon : ici, on ne montre que ce qui sert. */
+let moi = null; const peut = (n) => (moi?.rang ?? 0) >= n; const si = (n, x) => (peut(n) ? x : null);
+const mesPages = () => PAGES.filter((x) => peut(x[4] ?? 1) && (x[0] !== 'projets' || moi.projets));
 let tic; let tour = 0;
-function va() {
-  clearInterval(tic); const n = ++tour;
+async function va() {
+  clearInterval(tic); const n = ++tour; if (location.pathname === '/invitation') { await invitation(); return; }
+  if (!moi) { try { moi = await api('GET', 'moi'); } catch (e) { if (!e.muet) { await new Promise((ok) => { setTimeout(ok, 2000); }); if (n === tour) va(); } return; } if (n !== tour) return; }
+  if (location.pathname === '/autoriser') { await accord(); return; }
   const [page, ...suite] = location.hash.slice(2).split('/').map(decodeURIComponent);
-  const p = PAGES.find((x) => x[0] === page) || PAGES[0];
+  const p = mesPages().find((x) => x[0] === page) || PAGES[0];
   let main = $('main');
   if (!main) {
     main = h('main');
     $('#app').replaceChildren(h('div', { class: 'cadre' }, h('nav', { 'aria-label': 'Pages' }, h('div', { class: 'logo' }, marque(), 'Millions'), h('button', { type: 'button', class: 'chercher', onclick: palette, 'aria-label': 'Chercher partout' }, ic('search'), h('span', null, 'Chercher'), h('kbd', null, TOUCHE)), h('i', { class: 'curseur', 'aria-hidden': 'true' }),
-      PAGES.map(([c, nom, i]) => h('a', { href: `#/${c}`, 'data-p': c, 'aria-label': nom, title: nom }, ic(i), h('span', null, nom))),
+      mesPages().map(([c, nom, i]) => h('a', { href: `#/${c}`, 'data-p': c, 'aria-label': nom, title: nom }, ic(i), h('span', null, nom))),
       h('button', { type: 'button', class: 'bas theme', onclick: bascule }, ic(sombre() ? 'sun' : 'moon'), h('span', null, sombre() ? 'Clair' : 'Sombre')),
+      moi.id && h('button', { type: 'button', class: 'moi', onclick: monAcces, title: 'Votre accès' }, ic('users'), h('span', null, moi.nom)),
       h('button', { type: 'button', class: 'sortie', onclick: essaie(async () => { await api('POST', 'sortie'); entree(); }) }, ic('log-out'), 'Sortir')), main));
   }
   for (const a of document.querySelectorAll('nav a')) a.dataset.p === p[0] ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
@@ -108,8 +114,8 @@ const apprends = async () => { connues = await api('GET', 'carte'); return connu
 const plat = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function palette() {
   if ($('dialog.palette') || $('.entree')) return; const va2 = (x) => () => { location.hash = x; };
-  const pages = PAGES.map(([c, nom, i]) => [nom, 'Page', i, va2(`#/${c}`)]);
-  const actions = [['Nouvelle table', 'Créer', 'plus', () => nouvelleTable()], ['Nouvelle requête', 'Créer', 'square-terminal', () => { retiens(sessionStorage.sql); sessionStorage.sql = ''; location.hash = '#/requetes'; if ($('.editeur')) va(); }], ['Sauvegarder maintenant', 'Agir', 'archive', sauver], [sombre() ? 'Passer en clair' : 'Passer en sombre', 'Agir', sombre() ? 'sun' : 'moon', bascule], ['Copier l’adresse du serveur', 'Agir', 'copy', essaie(async () => { const b = await api('GET', 'branchement'); await navigator.clipboard.writeText(b.adresse); dire('Adresse copiée'); })], ['Sortir', 'Agir', 'log-out', essaie(async () => { await api('POST', 'sortie'); entree(); })]];
+  const pages = mesPages().map(([c, nom, i]) => [nom, 'Page', i, va2(`#/${c}`)]);
+  const actions = [peut(2) && ['Nouvelle table', 'Créer', 'plus', () => nouvelleTable()], ['Nouvelle requête', 'Créer', 'square-terminal', () => { retiens(sessionStorage.sql); sessionStorage.sql = ''; location.hash = '#/requetes'; if ($('.editeur')) va(); }], peut(2) && ['Sauvegarder maintenant', 'Agir', 'archive', sauver], moi.id && ['Changer mon mot de passe', 'Agir', 'lock', monAcces], [sombre() ? 'Passer en clair' : 'Passer en sombre', 'Agir', sombre() ? 'sun' : 'moon', bascule], ['Copier l’adresse du serveur', 'Agir', 'copy', essaie(async () => { const b = await api('GET', 'branchement'); await navigator.clipboard.writeText(b.adresse); dire('Adresse copiée'); })], ['Sortir', 'Agir', 'log-out', essaie(async () => { await api('POST', 'sortie'); entree(); })]].filter(Boolean);
   const tables = () => (connues || []).flatMap((t) => [[t.schema === 'public' ? t.nom : `${t.schema}.${t.nom}`, 'Table', 'table-2', va2(`#/tables/${u(t.schema)}/${u(t.nom)}`)]]);
   const colonnes = () => (connues || []).flatMap((t) => t.colonnes.map((c) => [c.nom, `Colonne de ${t.nom}`, 'columns', va2(`#/tables/${u(t.schema)}/${u(t.nom)}`)]));
   let vus = []; let ici = 0; const liste = h('div', { class: 'trouves', role: 'listbox' }); const lance = (x) => { d.close(); x[3](); };
@@ -127,12 +133,12 @@ addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLow
 const tete = (titre, ...fin) => h('div', { class: 'tete' }, h('h1', null, titre), fin.length ? h('div', { class: 'fin' }, fin) : null);
 const vide = (titre, texte) => h('div', { class: 'vide' }, h('h2', null, titre), h('p', null, texte));
 
-function entree() {
-  clearInterval(tic); tour++; dernier = null; connues = null; for (const d of document.querySelectorAll('dialog')) d.remove();
-  const err = h('p', { class: 'erreur', hidden: true, role: 'alert' });
+async function entree() {
+  clearInterval(tic); tour++; dernier = null; connues = null; moi = null; for (const d of document.querySelectorAll('dialog')) d.remove();
+  const err = h('p', { class: 'erreur', hidden: true, role: 'alert' }); const nom = h('input', { class: 'champ', type: 'text', name: 'n', placeholder: 'Nom, vide pour le propriétaire', 'aria-label': 'Votre nom. Le propriétaire le laisse vide', autocomplete: 'username', hidden: true }); api('GET', 'entree').then((r) => { nom.hidden = !r.equipe; }, () => {});
   $('#app').replaceChildren(h('div', { class: 'entree' },
-    h('form', { onsubmit: async (e) => { e.preventDefault(); try { await api('POST', 'entree', { motDePasse: new FormData(e.target).get('m') }); $('#app').replaceChildren(); va(); } catch (x) { err.textContent = x.message; err.hidden = false; if (!calme.matches) $('.entree .champ').animate([0, -8, 8, -5, 5, 0].map((d) => ({ transform: `translateX(${d}px)` })), { duration: 360 }); } } },
-      diamant(), h('h1', null, bel('Chez vous, *pas chez eux*')), h('p', null, 'Votre base, vos comptes et vos fichiers, sur votre serveur'), h('input', { class: 'champ', type: 'password', name: 'm', placeholder: 'Mot de passe', 'aria-label': 'Mot de passe', autocomplete: 'current-password', required: true, autofocus: true }), err, h('button', { class: 'bt noir' }, 'Ouvrir la console'))));
+    h('form', { onsubmit: async (e) => { e.preventDefault(); try { await api('POST', 'entree', { nom: nom.value, motDePasse: new FormData(e.target).get('m') }); $('#app').replaceChildren(); va(); } catch (x) { err.textContent = x.message; err.hidden = false; if (!calme.matches) $('.entree .champ[type=password]').animate([0, -8, 8, -5, 5, 0].map((d) => ({ transform: `translateX(${d}px)` })), { duration: 360 }); } } },
+      diamant(), h('h1', null, bel('Chez vous, *pas chez eux*')), h('p', null, location.pathname === '/autoriser' ? 'Entrez d’abord, puis vous direz oui ou non' : 'Votre base, vos comptes et vos fichiers, sur votre serveur'), nom, h('input', { class: 'champ', type: 'password', name: 'm', placeholder: 'Mot de passe', 'aria-label': 'Mot de passe', autocomplete: 'current-password', required: true, autofocus: true }), err, h('button', { class: 'bt noir' }, 'Ouvrir la console'))));
 }
 
 /* ---------- veille ---------- */
@@ -172,7 +178,7 @@ async function vue(pose, _, ici) {
       courbe24.noeud, veille(e.veille), h('div', { class: 'cote' },
       h('section', { class: 'bloc cout' }, h('h2', null, 'Coût du mois'), e.cout ? [h('div', { class: 'chiffre' }, n1('prix', Number(ent)), h('sup', null, `,${dec} €`)), h('div', { class: 'jauge' }, barre), h('p', null, `sur ${nb(e.budget, 2)} € de budget`)] : h('p', null, 'Sur le serveur : millions regler MILLIONS_COUT_MENSUEL 17.64')),
       h('section', { class: 'bloc charge' }, h('h2', null, 'Charge du serveur'), m('Mémoire', e.memoire.utilise / e.memoire.total, surGo(e.memoire)), m('Processeur', e.processeur.part, `${nb(e.processeur.part * 100)} % de ${e.processeur.coeurs} cœurs`), e.disque && m('Disque', e.disque.utilise / e.disque.total, surGo(e.disque))),
-      h('section', { class: 'bloc sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), bt('Sauvegarder', 'archive', sauver)))));
+      h('section', { class: 'bloc sauv' }, h('h2', null, 'Dernière sauvegarde'), h('div', { class: 'chiffre' }, e.sauvegarde ? depuis(e.sauvegarde.date) : 'Aucune'), e.sauvegarde && h('p', null, `${poidsT(e.sauvegarde.taille)}, le ${quand(e.sauvegarde.date)}`), si(2, bt('Sauvegarder', 'archive', sauver))))));
     if (foyer?.isConnected && foyer !== document.activeElement && courbe24.noeud.contains(foyer)) foyer.focus({ preventScroll: true }); // la courbe est la même d'un dessin à l'autre
     avant = v2;
   };
@@ -220,14 +226,14 @@ async function pageSchema(pose) {
 }
 async function pageTables(pose, [schema, nom]) {
   const t = await api('GET', 'tables');
-  const creer = bt('Nouvelle table', 'plus', () => nouvelleTable(), 'noir'); apprends().catch(() => {});
-  const modele = bt('Modèles', 'file', essaie(async () => {
+  const creer = si(2, bt('Nouvelle table', 'plus', () => nouvelleTable(), 'noir')); apprends().catch(() => {});
+  const modele = si(2, bt('Modèles', 'file', essaie(async () => {
     const l = await api('GET', 'modeles');
     const d = fenetre('Partir d’un modèle', h('div', { class: 'modeles' }, l.map((x) => h('section', null, h('h3', null, x.nom), h('p', null, x.texte), h('div', { class: 'boutons' },
       bt(x.pose ? 'En place' : 'Créer', x.pose ? 'check' : 'plus', essaie(async () => { await api('POST', `modeles/${x.cle}`); d.close(); dire(`${x.nom} : tables créées`); location.hash = `#/tables/public/${x.tables[0]}`; va(); }), x.pose ? 'gris' : 'noir'),
       bt('Voir le SQL', 'eye', () => { retiens(sessionStorage.sql); sessionStorage.sql = x.sql; d.close(); location.hash = '#/requetes'; }, 'gris'))))), { valider: 'Fermer', action: async () => {} });
     d.classList.add('large'); for (const [i, x] of l.entries()) if (x.pose) d.querySelectorAll('.modeles .bt:first-child')[i].disabled = true;
-  }), 'gris');
+  }), 'gris'));
   if (!t.length) { pose(tete('Tables', modele, creer), h('div', { class: 'bloc' }, vide('Pas encore de table', 'Créez la première, ou venez avec les vôtres, page Transfert'))); return; }
   const active = t.find((x) => x.schema === schema && x.nom === nom) || t[0];
   const zone = h('div', { class: 'bloc grille' });
@@ -246,7 +252,7 @@ async function grille(zone, { schema, nom }) {
   const charge = async () => {
     const t = await api('GET', `${base}?${new URLSearchParams(s)}`); if (!t.lignes.length && s.page > 0) { s.page = Math.max(0, Math.min(s.page, Math.ceil(t.total / t.par)) - 1); return charge(); } // la dernière ligne de la dernière page vient d'être supprimée
     s.colonne ||= (t.colonnes.find((c) => /text|char/.test(c.type)) || t.colonnes[0])?.nom || '';
-    const [mot, icone, ton] = etatAcces(t); const cle = t.colonnes.some((c) => c.cle);
+    const [mot, icone, ton] = etatAcces(t); const cle = peut(2) && t.colonnes.some((c) => c.cle);
     const recharge = essaie(charge);
     const fiche = (l) => { const d = tiroir(l ? 'Modifier la ligne' : 'Ajouter une ligne', t.colonnes.filter((c) => !c.auto || l).map((c) => {
       const v = l ? l[t.colonnes.indexOf(c)] : null; const trop = v !== null && v.length > t.long;
@@ -270,7 +276,7 @@ async function grille(zone, { schema, nom }) {
     // Seuls les champs touchés partent : le navigateur réécrit les retours à la ligne, sans qu'on ait rien changé.
     const depart = Object.fromEntries([...d.querySelector('form').elements].filter((x) => x.name).map((x) => [x.name, x.value])); return d; };
     const cleDe = (l) => Object.fromEntries(t.colonnes.map((c, i) => [c, i]).filter(([c]) => c.cle).map(([c, i]) => [c.nom, l[i]]));
-    const acces = () => (t.api
+    const acces = () => (!peut(2) ? dire('Votre accès permet de regarder, pas de changer') : t.api
       ? confirme(`Fermer ${nom} à l’API ?`, 'Vos sites ne pourront plus lire ni écrire dans cette table. La clé secrète du serveur garde son accès.', 'Fermer', async () => { await api('POST', `acces/${u(schema)}/${u(nom)}`, { ouvrir: false }); await charge(); })
       : fenetre(`Ouvrir ${nom} à l’API ?`, h('p', null, 'La protection ligne par ligne est activée en même temps : tant que vous n’écrivez pas de règle, personne ne voit rien.'), { valider: 'Ouvrir', action: async () => { await api('POST', `acces/${u(schema)}/${u(nom)}`, { ouvrir: true }); await charge(); } }));
     const onglets = () => h('div', { class: 'onglets page', role: 'group', 'aria-label': 'Affichage' }, [['Données', false], ['Structure', true]].map(([mot2, x]) => h('button', { type: 'button', 'aria-pressed': String(vueStructure === x), onclick: () => { vueStructure = x; recharge(); } }, mot2)));
@@ -293,7 +299,7 @@ async function grille(zone, { schema, nom }) {
     zone.replaceChildren(
       h('div', { class: 'barre' }, h('h2', { class: 'nom' }, nom), h('button', { type: 'button', class: `puce ${ton}`, onclick: acces }, ic(icone), mot),
         h('form', { onsubmit: (e) => { e.preventDefault(); s.texte = cherche.value; s.page = 0; recharge(); } }, h('select', { class: 'champ', 'aria-label': 'Colonne', onchange: (e) => { s.colonne = e.target.value; } }, t.colonnes.map((c) => h('option', { value: c.nom, selected: c.nom === s.colonne }, c.nom))), cherche),
-        rond('Exporter en CSV', 'download', exporte), bt('Ajouter', 'plus', () => fiche(null), 'gris')), onglets(),
+        rond('Exporter en CSV', 'download', exporte), si(2, bt('Ajouter', 'plus', () => fiche(null), 'gris'))), onglets(),
       h('div', { class: 'defile', tabindex: '0' }, h('table', null, h('thead', null, h('tr', null, t.colonnes.map((c) => h('th', { 'aria-sort': s.tri === c.nom ? (s.sens === 'asc' ? 'ascending' : 'descending') : null }, h('button', { type: 'button', onclick: () => { s.sens = s.tri === c.nom && s.sens === 'asc' ? 'desc' : 'asc'; s.tri = c.nom; s.page = 0; recharge(); } }, c.nom, h('small', null, c.type)))))),
         h('tbody', null, t.lignes.map((l) => h('tr', { class: cle ? 'clic' : '', tabindex: cle ? '0' : null, onclick: () => cle && fiche(l), onkeydown: (e) => { if (cle && e.key === 'Enter') fiche(l); } }, l.map((v, i) => h('td', { class: v === null ? 'nul' : /text|char/.test(t.colonnes[i].type) ? 't' : '' }, v === null ? 'null' : v.slice(0, 160))))))), !t.lignes.length && vide(s.texte ? 'Rien trouvé' : 'Table vide', s.texte ? 'Essayez une autre colonne' : 'Ajoutez une ligne pour commencer')),
       h('div', { class: 'pied' }, `${t.estime ? 'Environ ' : ''}${nb(t.total)} ligne${t.total > 1 ? 's' : ''}`, max > 0 && h('div', { class: 'fin' }, h('span', { class: 'puce' }, `${s.page + 1} / ${nb(max + 1)}`), h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page précédente', disabled: !s.page, onclick: () => { s.page--; recharge(); } }, ic('chevron-left')), h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page suivante', disabled: s.page >= max, onclick: () => { s.page++; recharge(); } }, ic('chevron-right')))));
@@ -345,7 +351,7 @@ async function comptes(pose, _, ici) {
   const s = { page: 0, texte: '' };
   const cherche = h('input', { class: 'champ', type: 'search', placeholder: 'Chercher un courriel', 'aria-label': 'Chercher un courriel' });
   const forme = h('form', { onsubmit: (e) => { e.preventDefault(); s.texte = cherche.value; s.page = 0; essaie(charge)(); } }, cherche); 
-  const ajout = bt('Nouveau compte', 'plus', () => fenetre('Nouveau compte', [champ('courriel', 'Courriel', { type: 'email', required: true }), champ('motDePasse', 'Mot de passe', { type: 'password', required: true, minlength: '8', autocomplete: 'new-password' })], { valider: 'Créer', action: async (f) => { await api('POST', 'comptes', Object.fromEntries(f)); dire('Compte créé'); await charge(); } }), 'noir');
+  const ajout = si(2, bt('Nouveau compte', 'plus', () => fenetre('Nouveau compte', [champ('courriel', 'Courriel', { type: 'email', required: true }), champ('motDePasse', 'Mot de passe', { type: 'password', required: true, minlength: '8', autocomplete: 'new-password' })], { valider: 'Créer', action: async (f) => { await api('POST', 'comptes', Object.fromEntries(f)); dire('Compte créé'); await charge(); } }), 'noir'));
   const zone = h('div', { class: 'bloc liste' }); let pose1 = false;
   async function charge() {
     const r = await api('GET', `comptes?${new URLSearchParams(s)}`); if (!ici()) return;
@@ -353,7 +359,7 @@ async function comptes(pose, _, ici) {
     const max = Math.ceil(r.total / 50) - 1;
     zone.replaceChildren(...(r.comptes.length ? r.comptes.map((c) => h('div', { class: 'ligne' }, figure(c.courriel), h('div', { class: 'qui' }, h('b', null, c.courriel), h('small', null, c.vu ? `Vu ${depuis(c.vu)}` : 'Jamais connecté')),
       c.bloque ? h('span', { class: 'puce non' }, 'Bloqué') : !c.confirme && h('span', { class: 'puce' }, 'À confirmer'), h('span', { class: 'puce' }, `Créé le ${new Date(c.cree).toLocaleDateString('fr-FR')}`),
-      rond(c.bloque ? 'Débloquer' : 'Bloquer', c.bloque ? 'check' : 'ban', () => (c.bloque ? essaie(async () => { await api('PATCH', `comptes/${c.id}`, { bloque: false }); await charge(); })() : confirme(`Bloquer ${c.courriel} ?`, 'Cette personne ne pourra plus se connecter. Vous pourrez la débloquer.', 'Bloquer', async () => { await api('PATCH', `comptes/${c.id}`, { bloque: true }); await charge(); }))),
+      peut(2) && rond(c.bloque ? 'Débloquer' : 'Bloquer', c.bloque ? 'check' : 'ban', () => (c.bloque ? essaie(async () => { await api('PATCH', `comptes/${c.id}`, { bloque: false }); await charge(); })() : confirme(`Bloquer ${c.courriel} ?`, 'Cette personne ne pourra plus se connecter. Vous pourrez la débloquer.', 'Bloquer', async () => { await api('PATCH', `comptes/${c.id}`, { bloque: true }); await charge(); }))),
       rond('Supprimer', 'trash-2', () => confirme(`Supprimer ${c.courriel} ?`, 'Le compte est effacé pour de bon, sans retour possible.', 'Supprimer', async () => { await api('DELETE', `comptes/${c.id}`); dire('Compte supprimé'); await charge(); })))) : [vide(s.texte ? 'Personne à ce nom' : 'Aucun compte', s.texte ? 'Vérifiez l’orthographe du courriel' : 'Ils apparaissent ici dès la première inscription')]),
     ...(max > 0 ? [h('div', { class: 'pied' }, `${nb(r.total)} comptes`, h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page précédente', disabled: !s.page, onclick: () => { s.page--; essaie(charge)(); } }, ic('chevron-left')), h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page suivante', disabled: s.page >= max, onclick: () => { s.page++; essaie(charge)(); } }, ic('chevron-right'))))] : []));
   }
@@ -363,13 +369,13 @@ async function comptes(pose, _, ici) {
 /* ---------- fichiers ---------- */
 async function fichiers(pose, [seau, ...dossier], ici) {
   const seaux = await api('GET', 'fichiers');
-  const nouveau = bt('Nouvel espace', 'folder-plus', () => fenetre('Nouvel espace', [champ('nom', 'Nom', { required: true, pattern: '[a-z0-9][a-z0-9_\\-]{1,60}', placeholder: 'modeles-3d', title: 'Minuscules, chiffres et tirets' }), h('label', { class: 'bascule' }, h('input', { type: 'checkbox', name: 'public', role: 'switch' }), 'Public : tout le monde peut voir les fichiers')], { valider: 'Créer', action: async (f) => { await api('POST', 'fichiers', { nom: f.get('nom'), public: f.has('public') }); location.hash = `#/fichiers/${u(f.get('nom'))}`; va(); } }), seaux.length ? '' : 'noir');
+  const nouveau = si(2, bt('Nouvel espace', 'folder-plus', () => fenetre('Nouvel espace', [champ('nom', 'Nom', { required: true, pattern: '[a-z0-9][a-z0-9_\\-]{1,60}', placeholder: 'modeles-3d', title: 'Minuscules, chiffres et tirets' }), h('label', { class: 'bascule' }, h('input', { type: 'checkbox', name: 'public', role: 'switch' }), 'Public : tout le monde peut voir les fichiers')], { valider: 'Créer', action: async (f) => { await api('POST', 'fichiers', { nom: f.get('nom'), public: f.has('public') }); location.hash = `#/fichiers/${u(f.get('nom'))}`; va(); } }), seaux.length ? '' : 'noir'));
   if (!seaux.length) { pose(tete('Fichiers', nouveau), h('div', { class: 'bloc' }, vide('Aucun espace de rangement', 'Créez-en un pour vos images et vos modèles 3D'))); return; }
   const b = seaux.find((x) => x.nom === seau) || seaux[0]; const dans = dossier.join('/'); const lien = (d) => `#/fichiers/${[b.nom, ...d].map(u).join('/')}`;
   const { adresse } = await api('GET', 'branchement');
   const choix = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => envoie([...choix.files]) });
   const zone = h('div', { class: 'bloc liste', ondragover: (e) => { e.preventDefault(); zone.classList.add('depot'); }, ondragleave: () => zone.classList.remove('depot'), ondrop: (e) => { e.preventDefault(); zone.classList.remove('depot'); envoie([...e.dataTransfer.files]); } });
-  const envoie = essaie(async (liste) => { const rates = [];
+  const envoie = essaie(async (liste) => { if (!peut(2)) throw new Error('Votre accès permet de regarder, pas de changer'); const rates = [];
     for (const [i, f] of liste.entries()) { dire(`Envoi ${i + 1} sur ${liste.length} : ${f.name}`); try { await api('POST', `fichiers/${u(b.nom)}?chemin=${u([...dossier, f.name].join('/'))}`, f); } catch (e) { if (e.muet) throw e; rates.push(`${f.name} : ${e.message}`); } }
     choix.value = ''; const bons = liste.length - rates.length; if (bons) dire(`${bons} fichier${bons > 1 ? 's envoyés' : ' envoyé'}`); await charge();
     if (rates.length) fenetre(`${rates.length} fichier${rates.length > 1 ? 's n’ont' : ' n’a'} pas pu partir`, h('pre', null, rates.join('\n')), { valider: 'Fermer', action: async () => {} });
@@ -380,24 +386,44 @@ async function fichiers(pose, [seau, ...dossier], ici) {
     zone.replaceChildren(...[dossier.length > 0 && h('div', { class: 'fil' }, [b.nom, ...dossier].map((x, i) => [i > 0 && ic('chevron-right'), h('button', { type: 'button', onclick: () => { location.hash = lien(dossier.slice(0, i)); } }, x)])),
       ...(l.length ? l.map((f) => { const p = [...dossier, f.nom]; const pub = `${adresse}/storage/v1/object/public/${[b.nom, ...p].map(u).join('/')}`; return h('div', { class: 'ligne' }, h('span', { class: `type${f.dossier ? ' d' : ''}` }, ic(f.dossier ? 'folder' : 'file')),
         f.dossier ? h('button', { type: 'button', class: 'qui', onclick: () => { location.hash = lien(p); } }, h('b', null, f.nom), h('small', null, 'Dossier')) : h('div', { class: 'qui' }, h('b', null, f.nom), h('small', null, `${poidsT(f.taille)}, ${quand(f.date)}`)),
-        !f.dossier && b.public && rond('Copier le lien', 'copy', copie(pub)), !f.dossier && rond('Supprimer', 'trash-2', () => confirme(`Supprimer ${f.nom} ?`, 'Le fichier est effacé pour de bon. Les pages qui l’utilisent ne le trouveront plus.', 'Supprimer', async () => { await api('DELETE', `fichiers/${u(b.nom)}?chemin=${u(p.join('/'))}`); dire('Fichier supprimé'); await charge(); }))); }) : [vide('Rien ici', 'Glissez vos fichiers dans ce cadre')]), (suite || page > 0) && h('div', { class: 'pied' }, `Page ${page + 1}`, h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page précédente', disabled: !page, onclick: () => { page--; essaie(charge)(); } }, ic('chevron-left')), h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page suivante', disabled: !suite, onclick: () => { page++; essaie(charge)(); } }, ic('chevron-right'))))].filter(Boolean));
+        !f.dossier && b.public && rond('Copier le lien', 'copy', copie(pub)), !f.dossier && peut(2) && rond('Supprimer', 'trash-2', () => confirme(`Supprimer ${f.nom} ?`, 'Le fichier est effacé pour de bon. Les pages qui l’utilisent ne le trouveront plus.', 'Supprimer', async () => { await api('DELETE', `fichiers/${u(b.nom)}?chemin=${u(p.join('/'))}`); dire('Fichier supprimé'); await charge(); }))); }) : [vide('Rien ici', 'Glissez vos fichiers dans ce cadre')]), (suite || page > 0) && h('div', { class: 'pied' }, `Page ${page + 1}`, h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page précédente', disabled: !page, onclick: () => { page--; essaie(charge)(); } }, ic('chevron-left')), h('button', { type: 'button', class: 'bt rond gris', 'aria-label': 'Page suivante', disabled: !suite, onclick: () => { page++; essaie(charge)(); } }, ic('chevron-right'))))].filter(Boolean));
   }
-  pose(tete('Fichiers', nouveau, bt('Envoyer', 'upload', () => choix.click(), 'noir')), choix, h('div', { class: 'seaux' }, seaux.map((x) => h('button', { type: 'button', class: 'bt', 'aria-current': x === b ? 'true' : null, onclick: () => { location.hash = `#/fichiers/${u(x.nom)}`; } }, ic(x.public ? 'lock-open' : 'lock'), x.nom))), zone);
+  pose(tete('Fichiers', nouveau, si(2, bt('Envoyer', 'upload', () => choix.click(), 'noir'))), choix, h('div', { class: 'seaux' }, seaux.map((x) => h('button', { type: 'button', class: 'bt', 'aria-current': x === b ? 'true' : null, onclick: () => { location.hash = `#/fichiers/${u(x.nom)}`; } }, ic(x.public ? 'lock-open' : 'lock'), x.nom))), zone);
   await charge();
 }
 
 /* ---------- sauvegardes ---------- */
 async function sauvegardes(pose, _, ici) {
-  const zone = h('div'); let avant = false; let montre = '';
+  const zone = h('div'); let avant = false; let montre = ''; const retour = h('div'); const secours = h('div'); let dit = null;
   const go = bt('Sauvegarder maintenant', 'archive', essaie(async () => { await api('POST', 'sauvegardes'); await charge(); }), 'noir');
   async function charge() {
     const r = await api('GET', 'sauvegardes'); if (!ici()) return;
-    go.disabled = r.enCours; if (avant && !r.enCours && !r.erreur) dire('Sauvegarde terminée'); avant = r.enCours;
+    go.disabled = r.enCours; if (avant && !r.enCours && !r.erreur) dire('Sauvegarde terminée'); avant = r.enCours; if (r.continu && peut(3)) bande(r.continu); if (peut(3) && moi.projets && (r.secours || r.continu)) releve(r.secours);
     const c = JSON.stringify([r, Math.floor(Date.now() / 60000)]); if (c === montre) return; montre = c; // rien de neuf : on ne touche pas à la page
     garde(zone, () => zone.replaceChildren(...[r.erreur && h('div', { class: 'erreur' }, r.erreur), h('div', { class: 'bloc liste' }, r.enCours && h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic('refresh-cw')), h('div', { class: 'qui' }, h('b', null, 'Sauvegarde en cours'), h('small', null, 'Vous pouvez quitter cette page'))),
-      r.liste.map((s) => h('div', { class: 'ligne' }, h('span', { class: 'type' }, ic('archive')), h('div', { class: 'qui' }, h('b', null, quand(s.date)), h('small', null, `${poidsT(s.taille)}, ${depuis(s.date)}`)), h('a', { class: 'bt rond gris', href: `/api/sauvegardes/${u(s.nom)}`, download: s.nom, 'aria-label': 'Télécharger', title: 'Télécharger' }, ic('download')))), !r.liste.length && !r.enCours && vide('Aucune sauvegarde', 'La première part dans quelques minutes, ou tout de suite avec le bouton'))].filter(Boolean)));
+      r.liste.map((s) => h('div', { class: 'ligne' }, h('span', { class: 'type' }, ic('archive')), h('div', { class: 'qui' }, h('b', null, quand(s.date)), h('small', null, `${poidsT(s.taille)}, ${depuis(s.date)}`)), peut(3) && h('a', { class: 'bt rond gris', href: `/api/sauvegardes/${u(s.nom)}`, download: s.nom, 'aria-label': 'Télécharger', title: 'Télécharger' }, ic('download')))), !r.liste.length && !r.enCours && vide('Aucune sauvegarde', 'La première part dans quelques minutes, ou tout de suite avec le bouton'))].filter(Boolean)));
   }
-  await charge(); if (!ici()) return; pose(tete('Sauvegardes', go), zone); tic = setInterval(() => charge().catch(() => {}), 4000);
+  const local = (t) => { const d = new Date(t); return new Date(t - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); }; const long = (t) => new Date(t).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const suis = (titre, texte, corps, fin) => api('POST', 'retour', corps).then((r) => { setTimeout(essaie(async () => { await attends(titre, texte, r.id, 3600); dire(fin); dit = null; await charge(); })); });
+  const fin = (quoi) => (quoi === 'annuler' ? confirme('Reprendre la base d’avant ?', 'Vos sites retrouvent la base d’avant le retour. Celle d’aujourd’hui est gardée à sa place, et une dizaine de secondes passent sans réponse', 'La reprendre', () => suis('Échange des deux bases', 'Une dizaine de secondes sans réponse', { quand: 'annuler' }, 'La base d’avant est revenue')) : confirme('Effacer la base d’avant ?', 'Elle ne pourra plus être reprise. La base d’aujourd’hui et vos sauvegardes restent', 'Effacer', () => suis('Effacement', 'Quelques secondes', { quand: 'oublier' }, 'Effacée')));
+  /** Revenir à un moment choisi. Redessiné seulement quand il change d'état : on ne reprend pas une date en train d'être écrite. */
+  function bande(c) {
+    const etat = JSON.stringify([c.ok, !!c.depuis, c.avant]); if (etat === dit) { const i = $('input', retour); if (i && c.jusque) i.max = local(c.jusque); return; } dit = etat;
+    if (c.avant) { retour.replaceChildren(h('section', { class: 'bloc retour' }, h('div', null, h('h2', null, 'La base d’avant est gardée'), h('p', null, `Vous êtes revenu en arrière le ${long(c.avant)}. Vérifiez vos sites, puis choisissez`)), h('div', { class: 'boutons' }, bt('Reprendre celle d’avant', null, () => fin('annuler'), 'gris'), bt('Tout va bien, l’effacer', 'check', () => fin('oublier'), 'noir')))); return; }
+    if (!c.depuis) { retour.replaceChildren(h('section', { class: 'bloc retour' }, h('div', null, h('h2', null, 'Revenir en arrière'), h('p', null, c.ok ? 'La première copie complète se prépare. Dans quelques minutes, vous pourrez revenir à n’importe quel moment' : `En panne : ${c.message || 'le journal ne répond pas'}. Sur le serveur : millions journaux continu`)))); return; }
+    const i = h('input', { class: 'champ', type: 'datetime-local', step: '1', name: 'quand', required: true, min: local(c.depuis), max: local(c.jusque), value: local(Math.max(c.depuis, c.jusque - 600000)), 'aria-label': 'Le moment où revenir' }); const mets = (m) => () => { i.value = local(Math.max(c.depuis, Date.now() - m * 60000)); i.focus(); };
+    retour.replaceChildren(h('section', { class: 'bloc retour' }, h('div', null, h('h2', null, 'Revenir en arrière'), h('p', null, `À la seconde près, depuis le ${long(c.depuis)}`)), h('form', { onsubmit: (e) => { e.preventDefault(); const t = new Date(i.value).getTime(); confirme('Revenir à ce moment ?', `Toute la base redevient celle du ${long(t)}, comptes compris. Ce qui a été écrit depuis disparaît de vos sites, mais reste gardé à côté : vous pourrez le reprendre. Vos sites attendent une dizaine de secondes`, 'Revenir', () => suis('La base se prépare', 'Vos sites continuent pendant ce temps, puis attendent une dizaine de secondes', { quand: t }, 'La base est revenue')); } },
+      i, h('div', { class: 'seaux' }, [['Il y a 10 min', 10], ['1 h', 60], ['Hier', 1440]].filter((x) => Date.now() - x[1] * 60000 > c.depuis || x[1] === 10).map(([t, m]) => h('button', { type: 'button', class: 'bt gris', onclick: mets(m) }, t))), h('button', { class: 'bt noir' }, ic('clock'), 'Revenir'))));
+  }
+  /** Le second serveur, prêt à prendre la suite. Il se prépare sur le serveur, pas d'ici : il faut les clés SSH. */
+  function releve(x) {
+    const dit = x?.message ? x.message[0].toUpperCase() + x.message.slice(1) : ''; const mot = 'millions secours';
+    const [t, p, ordre] = !x ? ['Un second serveur, au cas où', 'Si celui-ci meurt, il prend la suite avec toutes vos données. À préparer depuis ce serveur', `${mot} root@ADRESSE`]
+      : x.etat === 'ok' ? ['Le serveur de secours est prêt', `${dit || `Il a tout reçu ${depuis(x.jusque) === 'à l’instant' ? 'jusqu’à maintenant' : depuis(x.jusque)}`}. Si celui-ci meurt, tapez là-bas`, `${mot} prendre`]
+        : x.etat === 'prepare' ? ['Le serveur de secours se prépare', dit] : x.etat === 'muet' ? ['Le serveur de secours ne répond plus', `Plus de nouvelles depuis le ${quand(x.vu)}. Pour voir pourquoi, tapez ici`, mot] : ['Le serveur de secours est en panne', dit, mot];
+    secours.replaceChildren(h('section', { class: 'bloc retour' }, h('div', null, h('h2', null, t), h('p', null, p)), ordre && h('div', { class: 'cle' }, h('code', null, ordre), rond('Copier', 'copy', copie(ordre)))));
+  }
+  await charge(); if (!ici()) return; pose(tete('Sauvegardes', si(2, go)), retour, secours, zone); tic = setInterval(() => charge().catch(() => {}), 4000);
 }
 
 /* ---------- transfert ---------- */
@@ -465,8 +491,8 @@ async function pageCommandes(pose, _, ici) {
   const resultat = (c, r) => { const cols = Object.keys(r.lignes[0] || {}); const d = h('dialog', { class: 'large', 'aria-label': c.nom, onclose: () => d.remove() }, h('h2', null, c.nom), h('p', null, `${c.description}${r.total > r.lignes.length ? `. Les ${r.lignes.length} premières lignes sur ${nb(r.total)}` : ''}`), cols.length ? h('div', { class: 'defile', tabindex: '0' }, h('table', null, h('thead', null, h('tr', null, cols.map((x) => h('th', null, h('span', null, x.replaceAll('_', ' ')))))), h('tbody', null, r.lignes.map((l) => h('tr', null, cols.map((x) => h('td', { class: l[x] === null ? 'nul' : '' }, l[x] === null ? '–' : String(l[x]).slice(0, 200)))))))) : vide('Rien à montrer', 'La commande marche, mais ne trouve aucune ligne'), h('div', { class: 'boutons' }, h('button', { type: 'button', class: 'bt noir', onclick: () => d.close() }, 'Fermer'))); document.body.append(d); d.showModal(); };
   const lance = (c) => (c.valeur ? fenetre(c.nom, champ('valeur', c.description, { required: true }), { valider: 'Lancer', action: async (f) => { const r = await api('POST', `commandes/${u(c.nom)}`, { valeur: f.get('valeur') }); setTimeout(() => resultat(c, r)); } }) : essaie(async () => resultat(c, await api('POST', `commandes/${u(c.nom)}`, {})))());
   let marche = true; // l'accès en lecture est ouvert
-  const rang = (c) => h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic(c.prete ? 'zap' : 'star')), h('div', { class: 'qui' }, h('b', null, c.nom), h('small', null, c.description)), marche && rond(`Copier pour Claude : ${c.nom}`, 'copy', copie(`/mcp__millions__${c.nom}`)), marche && rond(`Lancer ${c.nom}`, 'play', () => lance(c)), !c.prete && rond(`Retirer ${c.nom}`, 'trash-2', () => confirme('Retirer cette commande ?', `« ${c.nom} » disparaît d’ici et de Claude. Vos données ne changent pas`, 'Retirer', async () => { await api('DELETE', `commandes/${u(c.nom)}`); await lire(); })));
-  const montre = (r) => { marche = r.mcp; const m = r.commandes.filter((c) => !c.prete); pose(tete('Commandes', r.mcp && bt('Nouvelle', 'plus', nouvelle, 'noir')), h('div', { class: 'etapes' }, h('div', { class: 'pile' }, m.length > 0 && h('section', { class: 'bloc liste' }, m.map(rang)), h('section', { class: 'bloc liste' }, r.commandes.filter((c) => c.prete).map(rang))),
+  const rang = (c) => h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic(c.prete ? 'zap' : 'star')), h('div', { class: 'qui' }, h('b', null, c.nom), h('small', null, c.description)), marche && rond(`Copier pour Claude : ${c.nom}`, 'copy', copie(`/mcp__millions__${c.nom}`)), marche && rond(`Lancer ${c.nom}`, 'play', () => lance(c)), !c.prete && peut(2) && rond(`Retirer ${c.nom}`, 'trash-2', () => confirme('Retirer cette commande ?', `« ${c.nom} » disparaît d’ici et de Claude. Vos données ne changent pas`, 'Retirer', async () => { await api('DELETE', `commandes/${u(c.nom)}`); await lire(); })));
+  const montre = (r) => { marche = r.mcp; const m = r.commandes.filter((c) => !c.prete); pose(tete('Commandes', r.mcp && peut(2) && bt('Nouvelle', 'plus', nouvelle, 'noir')), h('div', { class: 'etapes' }, h('div', { class: 'pile' }, m.length > 0 && h('section', { class: 'bloc liste' }, m.map(rang)), h('section', { class: 'bloc liste' }, r.commandes.filter((c) => c.prete).map(rang))),
     h('section', { class: 'arrive' }, h('h2', null, bel('Un mot, *la réponse*')), h('p', null, r.mcp ? 'Dans Claude, tapez / puis millions : vos commandes sont là. Une nouvelle arrive dès que Claude redémarre' : 'L’accès de Claude est coupé, et les commandes avec. Pour l’ouvrir, sur le serveur : millions regler MILLIONS_MCP_JETON, suivi d’un jeton de 32 caractères au moins'), h('p', null, 'Vous pouvez aussi lui dire : « ajoute une commande qui me donne les ventes du jour ». Il écrit la requête, l’essaie et la garde'), h('p', null, 'Aucune commande ne peut modifier la base')))); };
   await lire();
 }
@@ -486,22 +512,25 @@ const { data } = await millions.from('ma_table').select()`;
   const secret = h('div', null, bt('Afficher la clé', 'eye', essaie(async () => { const r = await api('POST', 'branchement'); secret.replaceChildren(cle(r.cleSecrete)); }), 'noir'));
   const adresseMcp = `${location.origin}/mcp`; const commande = (j) => `claude mcp add --transport http millions ${adresseMcp} --header "Authorization: Bearer ${j}"`;
   const jeton = h('div', null, bt('Afficher la commande', 'eye', essaie(async () => { const r = await api('POST', 'branchement/mcp'); jeton.replaceChildren(cle(commande(r.jeton))); }), 'noir'));
-  const claude = h('section', { class: 'claude' }, h('div', null, h('h2', null, bel('Votre IA sait tout, *avant vous*')), h('p', null, b.mcp ? `Branchez Claude : à chaque discussion, il lit d’abord le bilan du serveur et vous dit ce qui cloche, avec le remède. ${b.mcpEcrit ? 'Il peut lire et modifier la base.' : 'Il peut lire, jamais modifier.'} La commande contient un jeton : gardez-la pour vous` : 'L’accès est coupé. Pour l’ouvrir, sur le serveur : millions regler MILLIONS_MCP_JETON, suivi d’un jeton de 32 caractères au moins'), b.mcp && jeton),
+  const apps = h('div'); const lireApps = async () => { const r = await api('GET', 'accord'); apps.replaceChildren(...[listeApps(r.applications, lireApps)].filter(Boolean)); }; if (b.mcp) lireApps().catch(() => {});
+  const claude = h('section', { class: 'claude' }, h('div', null, h('h2', null, bel('Votre IA sait tout, *avant vous*')), h('p', null, b.mcp ? `Branchez Claude : à chaque discussion, il lit d’abord le bilan du serveur et vous dit ce qui cloche, avec le remède. ${b.mcpEcrit ? 'Il peut lire et modifier la base.' : 'Il peut lire, jamais modifier.'} Dans un terminal, avec cette commande. Elle contient un jeton : gardez-la pour vous` : 'L’accès est coupé. Pour l’ouvrir, sur le serveur : millions regler MILLIONS_MCP_JETON, suivi d’un jeton de 32 caractères au moins'), b.mcp && si(3, jeton)),
     h('div', { class: 'bulles', 'aria-hidden': 'true' }, h('div', { class: 'bulle moi' }, 'On en est où ?'), h('div', { class: 'reponse' }, marque(), h('div', { class: 'bulle' }, 'Tout tourne. Un point à régler : la table devis est ouverte à tout Internet. Je vous donne la correction ?'))));
-  pose(tete('Branchement'), claude, h('div', { class: 'etapes' }, h('div', { class: 'pile' },
+  const web = b.mcp && /^https:/.test(b.console) && h('section', { class: 'bloc' }, h('h2', null, 'Sur claude.ai et dans l’application'), h('p', null, 'Dans Claude : Réglages, Connecteurs, Ajouter un connecteur personnalisé. Collez cette adresse, puis dites oui ici'), cle(`${b.console}/mcp`));
+  pose(tete('Branchement'), claude, h('div', { class: 'etapes' }, h('div', { class: 'pile' }, web, apps,
     h('section', { class: 'bloc' }, h('h2', null, 'Votre adresse'), h('p', null, 'À mettre à la place de l’ancienne adresse Supabase, partout dans vos sites'), cle(b.adresse), h('h2', null, 'Clé publique'), h('p', null, 'Elle peut aller dans le code de vos pages'), cle(b.clePublique)),
-    h('section', { class: 'bloc' }, h('h2', null, 'Clé secrète'), h('p', null, 'Elle ouvre tout, sans aucune règle. Gardez-la sur un serveur, jamais dans une page'), secret)),
+    peut(3) && h('section', { class: 'bloc' }, h('h2', null, 'Clé secrète'), h('p', null, 'Elle ouvre tout, sans aucune règle. Gardez-la sur un serveur, jamais dans une page'), secret)),
   h('div', { class: 'pile' }, b.studio && h('section', { class: 'bloc' }, h('h2', null, 'Studio'), h('p', null, 'Le tableau de bord de Supabase, sur votre serveur. Son nom et son mot de passe, sur le serveur : millions mot-de-passe'), h('div', { class: 'boutons' }, h('a', { class: 'bt noir', href: b.studio, target: '_blank', rel: 'noopener' }, ic('table-2'), 'Ouvrir Studio'))), h('section', { class: 'bloc' }, h('h2', null, 'Dans votre code'), h('p', null, 'La bibliothèque reste la même : seules l’adresse et la clé changent'), h('pre', null, h('code', null, code)), h('div', { class: 'boutons' }, bt('Copier le code', 'copy', copie(code), 'gris'))))));
 }
 
 /* ---------- réglages ---------- */
-const GROUPES = [['site', 'Votre site', 'Où reviennent les gens, et qui peut s’inscrire'], ['connexion', 'Se connecter avec', 'Un compte que vos visiteurs ont déjà'], ['courriels', 'Courriels', 'Pour confirmer une adresse et changer un mot de passe oublié'], ['alertes', 'Alertes', 'Être prévenu quand quelque chose casse'], ['paiements', 'Paiements', 'Stripe, relié aux abonnements'], ['serveur', 'Serveur', 'Limites et sauvegardes']];
+const GROUPES = [['site', 'Votre site', 'Où reviennent les gens, et qui peut s’inscrire'], ['connexion', 'Se connecter avec', 'Un compte que vos visiteurs ont déjà'], ['telephone', 'Téléphone', 'Entrer avec un code reçu par SMS'], ['courriels', 'Courriels', 'Pour confirmer une adresse et changer un mot de passe oublié'], ['alertes', 'Alertes', 'Être prévenu quand quelque chose casse'], ['entreprise', 'Connexion d’entreprise', 'Les gens entrent avec le compte de leur société (SAML)'], ['robots', 'Anti-robot', 'Une preuve demandée à l’entrée, contre les faux comptes'], ['paiements', 'Paiements', 'Stripe, relié aux abonnements'], ['serveur', 'Serveur', 'Limites et sauvegardes']];
+const LISTES = { twilio: 'Twilio', twilio_verify: 'Twilio Verify', vonage: 'Vonage', messagebird: 'MessageBird', textlocal: 'Textlocal', turnstile: 'Cloudflare Turnstile', hcaptcha: 'hCaptcha' };
 /** Suit une demande jusqu'au bout, même si la console redémarre en route. */
-async function suivre(id) {
-  for (let i = 0; i < 200; i++) {
+async function suivre(id, max = 200) {
+  for (let i = 0; i < max; i++) {
     await new Promise((ok) => { setTimeout(ok, 1000); });
     const r = await api('GET', `reglages/${id}`).catch((e) => { if (e.muet) throw e; return { etat: 'attente' }; });
-    if (r.etat === 'ok') return; if (r.etat === 'erreur') throw new Error(`${r.texte[0].toUpperCase()}${r.texte.slice(1)}`); if (i === 20 && r.etat === 'attente') throw new Error('Le serveur n’a pas pris la demande. Sur le serveur, tapez : millions');
+    if (r.etat === 'ok') return r.texte; if (r.etat === 'erreur') throw new Error(`${r.texte[0].toUpperCase()}${r.texte.slice(1)}`); if (i === 20 && r.etat === 'attente') throw new Error('Le serveur n’a pas pris la demande. Sur le serveur, tapez : millions');
   }
   throw new Error('C’est long. Regardez la vue d’ensemble avant de recommencer');
 }
@@ -509,23 +538,100 @@ async function pageReglages(pose, _, ici) {
   let d; const lire = async () => { d = await api('GET', 'reglages'); if (ici()) montre(); };
   const envoyer = async (v) => { if (!Object.keys(v).length) return; await suivre((await api('POST', 'reglages', v)).id); dire('C’est en place'); await lire(); };
   const de = (nom) => d.reglages.find((r) => r.nom === nom);
-  const saisie = (r) => (r.genre === 'choix' ? h('label', { class: 'bascule' }, h('input', { type: 'checkbox', name: r.nom, role: 'switch', checked: r.valeur === 'true' }), h('span', null, r.titre, r.aide && h('small', null, r.aide)))
+  const saisie = (r) => (r.genre === 'liste' ? h('label', { class: 'c' }, h('span', null, r.titre), h('select', { class: 'champ', name: r.nom }, r.forme.split('|').map((v) => h('option', { value: v, selected: v === r.valeur }, LISTES[v] || v)))) : r.genre === 'choix' ? h('label', { class: 'bascule' }, h('input', { type: 'checkbox', name: r.nom, role: 'switch', checked: r.valeur === 'true' }), h('span', null, r.titre, r.aide && h('small', null, r.aide)))
     : champ(r.nom, r.titre, r.genre === 'secret' ? { type: 'password', autocomplete: 'new-password', placeholder: r.rempli ? 'Déjà rempli. Vide : on n’y touche pas' : '', spellcheck: 'false' } : { value: r.valeur, spellcheck: 'false' }, r.aide || null));
   /** N'envoie que ce qui a bougé : un service dont rien ne change ne redémarre pas. */
   const change = (l, f) => Object.fromEntries(l.map((r) => [r, r.genre === 'choix' ? String(f.has(r.nom)) : String(f.get(r.nom) ?? '').trim()]).filter(([r, v]) => (r.genre === 'secret' ? v : v !== (r.genre === 'choix' ? String(r.valeur === 'true') : r.valeur))).map(([r, v]) => [r.nom, v]));
   const ouvrir = (titre, l, avant) => fenetre(titre, [avant, ...l.map(saisie), h('p', { class: 'note' }, 'Le service concerné redémarre : quelques secondes')], { action: async (f) => envoyer(change(l, f)) }).classList.add('reglettes');
-  const fournisseur = (r) => { const c = r.nom.replace('_ENABLED', ''); return ouvrir(`Connexion avec ${r.titre}`, [r, de(`${c}_CLIENT_ID`), de(`${c}_SECRET`)], h('div', null, h('p', null, `L’adresse de retour à donner à ${r.titre}`), h('div', { class: 'cle' }, h('code', null, d.retour), rond('Copier', 'copy', copie(d.retour), 'noir')))); };
-  const etat = (r) => (r.genre === 'secret' ? (r.rempli ? 'Rempli' : 'Vide') : r.genre === 'choix' ? (r.valeur === 'true' ? 'Oui' : 'Non') : r.valeur || (/d’origine/.test(r.aide) ? 'D’origine' : 'Vide'));
+  const fournisseur = (r) => { const c = r.nom.replace('_ENABLED', ''); const l = [r, de(`${c}_CLIENT_ID`), de(`${c}_SECRET`), de(`${c}_URL`)].filter(Boolean); return ouvrir(`Connexion avec ${r.titre}`, l, l.length > 1 && h('div', null, h('p', null, `L’adresse de retour à donner à ${r.titre}`), h('div', { class: 'cle' }, h('code', null, d.retour), rond('Copier', 'copy', copie(d.retour), 'noir')))); };
+  /** Toutes les connexions : celles en marche et les plus demandées, puis les autres sur demande. */
+  let toutes = false; const connexions = (l) => { const e = l.filter((r) => r.nom.endsWith('_ENABLED')); const vus = e.filter((r, i) => toutes || i < 6 || r.valeur === 'true'); return h('div', { class: 'seaux' }, vus.map((r) => h('button', { type: 'button', class: `bt ${r.valeur === 'true' ? '' : 'gris'}`, 'aria-label': `${r.titre}, ${r.valeur === 'true' ? 'en marche' : 'coupé'}`, onclick: () => fournisseur(r) }, r.valeur === 'true' && ic('check'), r.titre)), vus.length < e.length && bt(`${e.length - vus.length} autres`, 'plus', () => { toutes = true; montre(); }, 'nu')); };
+  /** Un seul fournisseur de SMS sert à la fois : on ne montre que ses lignes. */
+  const SMS = /^SMS_(TWILIO|VONAGE|MESSAGEBIRD|TEXTLOCAL)_/; const duSms = (r, p) => { const m = SMS.exec(r.nom); return !m || (p || 'twilio').toUpperCase().startsWith(m[1]); };
+  const telephone = (titre, l) => { ouvrir(titre, l); const f = [...document.querySelectorAll('dialog form')].at(-1); const s = f.elements.namedItem('SMS_PROVIDER'); const trie = () => { for (const r of l) if (SMS.test(r.nom)) f.elements.namedItem(r.nom).closest('label').hidden = !duSms(r, s.value); }; s.addEventListener('change', trie); trie(); };
+  let boites = null; const lireBoites = async () => { boites = await api('GET', 'entreprises').catch(() => null); if (ici()) montre(); };
+  const entreprise = () => fenetre('Nouvelle entreprise', [h('p', null, 'Donnez d’abord ces deux adresses à l’entreprise. Elle vous rend l’adresse de sa fiche, ou son contenu'), h('div', { class: 'cle' }, h('code', null, boites.fiche), rond('Copier la fiche', 'copy', copie(boites.fiche), 'noir')), h('div', { class: 'cle' }, h('code', null, boites.retour), rond('Copier le retour', 'copy', copie(boites.retour), 'noir')), champ('domaines', 'Domaine des adresses', { required: true, placeholder: 'exemple.fr', spellcheck: 'false' }, 'plusieurs avec des virgules'), h('label', { class: 'c' }, h('span', null, 'Fiche de l’entreprise', h('small', null, 'adresse https, ou XML')), h('textarea', { class: 'champ code', name: 'fiche', rows: '4', required: true, spellcheck: 'false', placeholder: 'https://login.exemple.fr/metadata.xml' }))], { valider: 'Brancher', action: async (f) => { await api('POST', 'entreprises', Object.fromEntries(f)); dire('Entreprise branchée'); await lireBoites(); } });
+  const mesBoites = () => boites?.ouvert && h('div', null, boites.entreprises.map((x) => h('div', { class: 'reglage' }, h('span', null, x.domaines.join(', ')), rond(`Débrancher ${x.domaines[0]}`, 'trash-2', () => confirme('Débrancher cette entreprise ?', `Les gens de ${x.domaines.join(', ')} n’entreront plus avec le compte de leur société. Leurs données restent`, 'Débrancher', async () => { await api('DELETE', `entreprises/${x.id}`); await lireBoites(); })))), h('div', { class: 'boutons debut' }, bt('Brancher une entreprise', 'plus', entreprise, 'gris')));
+  const etat = (r) => (r.genre === 'liste' ? LISTES[r.valeur || r.forme.split('|')[0]] : r.genre === 'secret' ? (r.rempli ? 'Rempli' : 'Vide') : r.genre === 'choix' ? (r.valeur === 'true' ? 'Oui' : 'Non') : r.valeur || (/d’origine/.test(r.aide) ? 'D’origine' : 'Vide'));
   const ligne = (r) => h('div', { class: 'reglage' }, h('span', null, r.titre), h('b', { class: ['Vide', 'D’origine'].includes(etat(r)) ? 'pale' : '' }, etat(r)));
-  const bloc = ([cle, titre, texte]) => { const l = d.reglages.filter((r) => r.groupe === cle); return h('section', { class: 'bloc' }, h('div', { class: 'haut' }, h('div', null, h('h2', null, titre), h('p', null, texte)), cle !== 'connexion' && bt('Changer', null, () => ouvrir(titre, l), 'gris', { 'aria-label': `Changer : ${titre}` })),
-    cle === 'connexion' ? h('div', { class: 'seaux' }, l.filter((r) => r.nom.endsWith('_ENABLED')).map((r) => h('button', { type: 'button', class: `bt ${r.valeur === 'true' ? '' : 'gris'}`, 'aria-label': `${r.titre}, ${r.valeur === 'true' ? 'en marche' : 'coupé'}`, onclick: () => fournisseur(r) }, r.valeur === 'true' && ic('check'), r.titre))) : l.map(ligne)); };
+  const bloc = ([cle, titre, texte]) => { const l = d.reglages.filter((r) => r.groupe === cle); return h('section', { class: 'bloc' }, h('div', { class: 'haut' }, h('div', null, h('h2', null, titre), h('p', null, texte)), cle !== 'connexion' && bt('Changer', null, () => (cle === 'telephone' ? telephone(titre, l) : ouvrir(titre, l)), 'gris', { 'aria-label': `Changer : ${titre}` })),
+    cle === 'connexion' ? connexions(l) : l.filter((r) => (cle === 'telephone' ? (r.nom === 'ENABLE_PHONE_SIGNUP' || de('ENABLE_PHONE_SIGNUP').valeur === 'true') && duSms(r, de('SMS_PROVIDER').valeur) : cle !== 'robots' || r.nom === 'CAPTCHA_ENABLED' || de('CAPTCHA_ENABLED').valeur === 'true')).map(ligne), cle === 'entreprise' && mesBoites()); };
   const cles = () => h('section', { class: 'bloc' }, h('div', { class: 'haut' }, h('div', null, h('h2', null, 'Clés des fonctions'), h('p', null, 'Vos Edge Functions les lisent avec Deno.env.get. Une fois posées, elles ne s’affichent plus')), bt('Ajouter', 'plus', () => fenetre('Nouvelle clé', [champ('nom', 'Nom', { required: true, pattern: '[A-Z][A-Z0-9_]{1,60}', placeholder: 'RESEND_API_KEY', spellcheck: 'false', title: 'En majuscules' }), champ('valeur', 'Valeur', { required: true, type: 'password', autocomplete: 'new-password' })], { action: async (f) => { await api('POST', 'cles', Object.fromEntries(f)); dire('Clé ajoutée'); await lire(); } }), 'gris')),
     d.cles.length ? d.cles.map((c) => h('div', { class: 'reglage' }, h('code', null, c), rond(`Retirer ${c}`, 'trash-2', () => confirme('Retirer cette clé ?', `Les fonctions qui lisent ${c} ne la trouveront plus. Sa valeur ne se récupère pas`, 'Retirer', async () => { await api('DELETE', `cles/${u(c)}`); await lire(); })))) : h('p', null, 'Aucune pour le moment'));
   const montre = () => { const tout = de('MILLIONS_MCP_ECRITURE').valeur === '1';
     pose(tete('Réglages'), h('section', { class: 'claude mode' }, h('div', null, h('h2', null, bel(tout ? 'Claude fait *tout le travail*' : 'Claude regarde, *sans toucher*')), h('p', null, tout ? 'Il crée vos tables, met vos fonctions en ligne et règle le serveur. Une sauvegarde part avant chaque changement de structure, et vos secrets ne passent pas par la discussion' : 'Il lit la base et l’état du serveur, et vous dit quoi faire. Laissez-le faire pour qu’il crée les tables, mette les fonctions en ligne et règle le serveur à votre place')),
       h('div', { class: 'choix', role: 'group', 'aria-label': 'Ce que Claude a le droit de faire' }, [['0', 'Il regarde', 'eye'], ['1', 'Il fait tout', 'zap']].map(([v, t, i]) => h('button', { type: 'button', 'aria-pressed': String((v === '1') === tout), onclick: () => ((v === '1') === tout ? null : v === '1' ? confirme('Laisser Claude tout faire ?', 'Il pourra changer vos données et vos tables, mettre du code en ligne et redémarrer des services. À réserver à votre propre Claude. Redémarrez-le ensuite pour qu’il voie ses nouveaux outils', 'Oui, tout', () => envoyer({ MILLIONS_MCP_ECRITURE: '1' })) : essaie(() => envoyer({ MILLIONS_MCP_ECRITURE: '0' }))()) }, ic(i), t)))),
     h('div', { class: 'etapes egales' }, h('div', { class: 'pile' }, GROUPES.filter((_g, i) => i % 2 === 0).map(bloc)), h('div', { class: 'pile' }, GROUPES.filter((_g, i) => i % 2).map(bloc), cles()))); };
+  await lire(); if (ici()) await lireBoites();
+}
+
+/* ---------- une demande longue ---------- */
+/** Montre où en est une demande faite au serveur. On peut partir : elle continue. */
+async function attends(titre, texte, id, max = 900) {
+  const dit = h('p', null, texte); const d = h('dialog', { class: 'attente', 'aria-label': titre, onclose: () => d.remove() }, h('form', { method: 'dialog' }, h('h2', null, titre), h('div', { class: 'file', 'aria-hidden': 'true' }, h('i')), dit, h('div', { class: 'boutons' }, h('button', { class: 'bt gris' }, 'Ne pas attendre'))));
+  document.body.append(d); d.showModal(); try { return await suivre(id, max); } finally { if (d.isConnected) d.close(); }
+}
+
+/* ---------- projets ---------- */
+async function pageProjets(pose, _, ici) {
+  let l = []; const zone = h('div', { class: 'bloc liste' });
+  const lire = async () => { l = await api('GET', 'projets'); if (ici()) montre(); };
+  const fait = async (titre, texte, r, fin) => { await attends(titre, texte, r.id); dire(fin); await lire(); };
+  const nom = (valeur) => champ('nom', 'Nom', { required: true, pattern: '[a-z][a-z0-9\\-]{1,20}', placeholder: valeur, spellcheck: 'false', title: 'Minuscules, chiffres et tirets' }, 'il entre dans son adresse');
+  const place = () => { const libre = l.find((x) => x.libre)?.libre; return h('p', { class: 'note' }, `Un projet prend environ 1,3 Go de mémoire.${libre ? ` Il en reste ${poidsT(libre)} sur ce serveur` : ''}`); };
+  const neuf = () => fenetre('Nouveau projet', [h('p', null, 'Sa base, ses comptes, ses clés et sa console, séparés des autres'), nom('boutique'), place()], { valider: 'Créer', action: async (f) => { const r = await api('POST', 'projets/creer', { nom: f.get('nom') }); setTimeout(() => essaie(fait)('Le projet se prépare', 'Deux ou trois minutes. Vos autres projets continuent', r, 'Le projet est prêt')); } });
+  const essai = (de) => fenetre(`Copie d’essai de ${de === 'principal' ? 'votre projet' : de}`, [h('p', null, 'La même structure, à part. Essayez-y vos changements, puis publiez-les d’un clic. Rien ne part vers vos visiteurs'), nom(`${de === 'principal' ? 'mon-site' : de}-essai`.slice(0, 20)), h('label', { class: 'bascule' }, h('input', { type: 'checkbox', name: 'donnees', role: 'switch' }), h('span', null, 'Avec les données', h('small', null, 'Vos vraies données seront aussi dans la copie, comptes compris'))), place()], { valider: 'Copier', action: async (f) => { const r = await api('POST', 'projets/creer', { nom: f.get('nom'), copieDe: de, avecDonnees: f.has('donnees') }); setTimeout(() => essaie(fait)('La copie se prépare', 'Deux ou trois minutes. Vos sites continuent', r, 'La copie est prête')); } });
+  const changements = essaie(async (x) => {
+    const { changements: c } = await api('GET', `projets/${u(x.nom)}`); const vers = x.copieDe === 'principal' ? 'votre projet' : x.copieDe;
+    fenetre('Publier les changements', c.length ? [h('p', null, `Ces changements passent sur ${vers}, d’un bloc : tout, ou rien. Une sauvegarde part avant`), h('div', { class: 'journal' }, c.map((m) => h('div', null, h('small', null, `${m.version.slice(6, 8)}/${m.version.slice(4, 6)} ${m.version.slice(8, 10)}:${m.version.slice(10, 12)}`), h('span', null, m.nom.replaceAll('_', ' ')))))] : h('p', null, `Rien de neuf : ${vers} a déjà tout. Un changement de structure compte quand il passe par une migration, faite par Claude ou par la commande supabase db push`), { valider: c.length ? 'Publier' : 'Fermer', action: async () => { if (!c.length) return; const r = await api('POST', 'projets/publier', { nom: x.nom }); setTimeout(() => essaie(fait)('Publication', 'Sauvegarde, puis changements', r, 'C’est en place')); } });
+  });
+  const retirer = (x) => confirme(`Retirer ${x.nom} ?`, `${x.copieDe ? 'Cette copie' : 'Ce projet'} ne répondra plus. Rien n’est effacé : sa base et ses fichiers sont mis de côté dans /opt/millions/retires, et c’est vous qui les effacez quand vous voulez`, 'Retirer', async () => { const r = await api('POST', 'projets/retirer', { nom: x.nom }); setTimeout(() => essaie(fait)('Retrait', 'Une dernière sauvegarde, puis la mise de côté', r, 'Projet mis de côté')); });
+  const montre = () => { garde(zone, () => zone.replaceChildren(...l.map((x) => h('div', { class: 'ligne' }, h('span', { class: `type${x.copieDe ? '' : ' d'}` }, ic(x.copieDe ? 'copy' : 'projets')), h('div', { class: 'qui' }, h('b', null, x.nom === 'principal' ? 'Ce projet' : x.nom), h('small', null, `${x.services ? `${poidsT(x.memoire)}` : 'Arrêté'}${x.copieDe ? `, copie de ${x.copieDe === 'principal' ? 'ce projet' : x.copieDe}` : ''}`)),
+    x.copieDe ? bt('Publier', null, () => changements(x), 'gris', { 'aria-label': `Publier les changements de ${x.nom}` }) : rond(`Copie d’essai de ${x.nom === 'principal' ? 'ce projet' : x.nom}`, 'copy', () => essai(x.nom)), x.nom !== 'principal' && h('a', { class: 'bt rond gris', href: x.console, target: '_blank', rel: 'noopener', 'aria-label': `Ouvrir la console de ${x.nom}`, title: 'Ouvrir sa console' }, ic('chevron-right')), x.nom !== 'principal' && rond(`Retirer ${x.nom}`, 'trash-2', () => retirer(x)))))); };
+  pose(tete('Projets', bt('Nouveau projet', 'plus', neuf, 'noir')), h('div', { class: 'etapes ample' }, zone, h('section', { class: 'arrive' }, h('h2', null, bel('Plusieurs sites, *un seul serveur*')), h('p', null, 'Chaque projet a sa base et ses clés : un problème chez l’un ne touche pas les autres'), h('p', null, 'Une copie d’essai reprend la structure d’un projet. Vous, ou Claude, y essayez un changement avant de le publier'), h('p', null, 'Chez votre hébergeur de domaine, un seul nom suffit pour tous les projets à venir : *.votre-domaine, vers ce serveur. Le mot de passe d’un projet, sur le serveur : millions -p NOM mot-de-passe'))));
+  zone.replaceChildren(squelette()); await lire();
+}
+
+/* ---------- équipe ---------- */
+const ROLES = [['lecteur', 'Lecture', 'Regarder les tables, les comptes et l’état du serveur. Aucun changement, aucun secret'], ['editeur', 'Édition', 'En plus : changer les données, les tables, les comptes et les fichiers. Il peut donc tout lire dans la base'], ['administrateur', 'Administration', 'En plus : réglages, clés, projets, sauvegardes et retours en arrière. Tout, sauf l’équipe']];
+const role = (r) => ROLES.find((x) => x[0] === r)?.[1] ?? 'Propriétaire';
+async function pageEquipe(pose, _, ici) {
+  const seul = !peut(4); let apps = [];
+  const lire = async () => { const [e, a] = await Promise.all([api('GET', 'equipe'), api('GET', 'accord')]); apps = a.applications; if (ici()) montre(e); };
+  const choix = (v = 'lecteur') => h('div', { class: 'roles', role: 'radiogroup', 'aria-label': 'Ce que cette personne peut faire' }, ROLES.map(([r, t, x]) => h('label', null, h('input', { type: 'radio', name: 'role', value: r, checked: r === v }), h('span', null, h('b', null, t), h('small', null, x)))));
+  const lien = (r) => fenetre(`Le lien de ${r.nom}`, [h('p', null, 'Envoyez-le à cette personne. Il sert une fois, dans les trois jours : elle y choisit son mot de passe'), h('div', { class: 'cle' }, h('code', null, r.lien), rond('Copier', 'copy', copie(r.lien), 'noir'))], { valider: 'C’est fait', action: async () => {} });
+  const inviter = () => fenetre('Inviter quelqu’un', [champ('nom', 'Son nom', { required: true, minlength: '2', maxlength: '60', placeholder: 'Léa Martin' }, 'elle entrera avec'), choix()], { valider: 'Créer le lien', action: async (f) => { const r = await api('POST', 'equipe', Object.fromEntries(f)); setTimeout(() => lien(r)); await lire(); } });
+  const changer = (x) => fenetre(x.nom, choix(x.role), { action: async (f) => { await api('PATCH', `equipe/${x.id}`, { role: f.get('role') }); dire('C’est changé'); await lire(); } });
+  const retirer = (x, attente) => confirme(attente ? `Annuler l’invitation de ${x.nom} ?` : `Retirer ${x.nom} ?`, attente ? 'Le lien ne marchera plus' : `Sa session s’arrête tout de suite, et les applications branchées avec son accès aussi.${x.role === 'administrateur' ? ' Un administrateur a pu copier la clé secrète et le jeton de Claude : changez-les' : x.role === 'editeur' ? ' Un éditeur a pu copier les clés rangées dans la base : changez-les' : ''}`, attente ? 'Annuler l’invitation' : 'Retirer', async () => { await api('DELETE', `equipe/${x.id}`); await lire(); });
+  const montre = (e) => pose(tete('Équipe', !seul && bt('Inviter', 'plus', inviter, 'noir')), h('div', { class: 'etapes egales' }, h('div', { class: 'pile' },
+    h('section', { class: 'bloc liste' }, h('div', { class: 'ligne' }, figure('P'), h('div', { class: 'qui' }, h('b', null, 'Propriétaire'), h('small', null, 'Entre avec le mot de passe du serveur')), h('span', { class: 'puce ok' }, 'Tout')),
+      e.membres.map((x) => h('div', { class: 'ligne' }, figure(x.nom), h('div', { class: 'qui' }, h('b', null, x.nom), h('small', null, `${role(x.role)}, vu ${depuis(x.vu)}`)), !seul && rond(`Changer les droits de ${x.nom}`, 'reglages', () => changer(x)), !seul && rond(`Retirer ${x.nom}`, 'trash-2', () => retirer(x)))),
+      e.invitations.map((x) => h('div', { class: 'ligne' }, h('span', { class: 'initiale attend' }, ic('clock')), h('div', { class: 'qui' }, h('b', null, x.nom), h('small', null, `Invitation envoyée, ${role(x.role).toLowerCase()}. Valable jusqu’au ${quand(x.jusque)}`)), !seul && rond(`Annuler l’invitation de ${x.nom}`, 'x', () => retirer(x, true))))),
+    listeApps(apps, lire)),
+  h('section', { class: 'bloc' }, h('h2', null, 'Qui a fait quoi'), e.journal.length ? h('div', { class: 'journal carnet' }, e.journal.map((x) => h('div', null, h('small', null, quand(x.quand)), h('span', null, h('b', null, x.qui), ` ${courbe(x.quoi)}`)))) : h('p', null, 'Les changements faits ici et par Claude s’inscriront là'))));
   await lire();
+}
+/** Les applications à qui quelqu'un a dit oui : claude.ai et les autres. */
+const listeApps = (apps, lire) => apps.length > 0 && h('section', { class: 'bloc liste' }, apps.map((x) => h('div', { class: 'ligne' }, h('span', { class: 'type d' }, ic('zap')), h('div', { class: 'qui' }, h('b', null, x.maison), h('small', null, `${x.tout ? 'Peut tout faire' : 'Lecture seule'}, pour ${x.qui}. Vu ${depuis(x.vu)}`)), rond(`Débrancher ${x.maison}`, 'trash-2', () => confirme(`Débrancher ${x.maison} ?`, 'Son accès s’arrête tout de suite. Vous pourrez le rebrancher', 'Débrancher', async () => { await api('DELETE', `accord/${x.id}`); await lire(); })))));
+const monAcces = () => fenetre(moi.nom, [h('p', null, `${role(moi.role)}. ${ROLES.find((x) => x[0] === moi.role)?.[2] ?? ''}`), champ('ancien', 'Mot de passe actuel', { type: 'password', required: true, autocomplete: 'current-password' }), champ('nouveau', 'Nouveau mot de passe', { type: 'password', required: true, minlength: '12', autocomplete: 'new-password' }, '12 caractères au moins')], { valider: 'Changer', action: async (f) => { await api('POST', 'moi', Object.fromEntries(f)); dire('Mot de passe changé'); } });
+
+/* ---------- arriver par un lien ---------- */
+const centre = (...x) => $('#app').replaceChildren(h('div', { class: 'entree' }, ...x));
+const refait = (chemin) => { history.replaceState(null, '', chemin); va(); };
+async function invitation() {
+  const jeton = location.hash.slice(1); const err = h('p', { class: 'erreur', hidden: true, role: 'alert' }); let i;
+  try { i = await api('POST', 'invitation', { jeton }); } catch (e) { centre(h('form', { onsubmit: (x) => { x.preventDefault(); refait('/'); } }, diamant(), h('h1', null, bel('Ce lien *a déjà servi*')), h('p', null, `${e.message} Si vous avez déjà choisi votre mot de passe, entrez avec`), h('button', { class: 'bt noir' }, 'Aller à l’entrée'))); return; }
+  centre(h('form', { onsubmit: async (e) => { e.preventDefault(); err.hidden = true; try { await api('POST', 'invitation', { jeton, motDePasse: new FormData(e.target).get('m') }); refait('/'); } catch (x) { err.textContent = x.message; err.hidden = false; } } },
+    diamant(), h('h1', null, bel(`Bienvenue, *${i.nom.split(' ')[0].replaceAll('*', '')}*`)), h('p', null, `${ROLES.find((x) => x[0] === i.role)[2]}. Vous entrerez avec le nom « ${i.nom} »`), h('input', { type: 'text', value: i.nom, autocomplete: 'username', hidden: true, readonly: true }), h('input', { class: 'champ', type: 'password', name: 'm', placeholder: 'Choisissez un mot de passe', 'aria-label': 'Choisissez un mot de passe, 12 caractères au moins', autocomplete: 'new-password', minlength: '12', required: true, autofocus: true }), err, h('button', { class: 'bt noir' }, 'Entrer')));
+}
+async function accord() {
+  const demande = Object.fromEntries(new URLSearchParams(location.search)); let a; let tout = false; const err = h('p', { class: 'erreur', hidden: true, role: 'alert' });
+  try { a = await api('GET', `accord/demande${location.search}`); } catch (e) { if (!e.muet) centre(h('form', { onsubmit: (x) => { x.preventDefault(); refait('/'); } }, diamant(), h('h1', null, bel('Rien *n’a été accordé*')), h('p', null, e.message), h('button', { class: 'bt noir' }, 'Aller à la console'))); return; }
+  const dit = h('p', { class: 'note' }); const explique = () => { dit.textContent = tout ? 'Il pourra changer vos données et vos tables, mettre du code en ligne et régler le serveur. À réserver à votre propre compte' : 'Il lira la base et l’état du serveur, sans rien pouvoir changer. Les mots de passe et les clés restent cachés'; for (const b of document.querySelectorAll('.choix button')) b.setAttribute('aria-pressed', String((b.dataset.v === '1') === tout)); };
+  const repond = (oui) => async (e) => { e.preventDefault(); try { const r = await api('POST', 'accord/reponse', { demande, oui, tout }); location.href = r.vers; } catch (x) { err.textContent = x.message; err.hidden = false; } };
+  centre(h('form', { class: 'accord', onsubmit: repond(true) }, diamant(), h('h1', null, bel(`${a.maison} *demande à entrer*`)), h('p', null, `Dans ${location.hostname}, avec votre accès de ${moi.nom.toLowerCase() === 'propriétaire' ? 'propriétaire' : moi.nom}. Vous revenez ensuite sur ${a.vers}`),
+    a.peutTout && h('div', { class: 'choix', role: 'group', 'aria-label': 'Ce qu’il pourra faire' }, [['0', 'Il regarde', 'eye'], ['1', 'Il fait tout', 'zap']].map(([v, t, i]) => h('button', { type: 'button', 'data-v': v, 'aria-pressed': 'false', onclick: () => { tout = v === '1'; explique(); } }, ic(i), t))), dit, err, h('button', { class: 'bt noir' }, 'Autoriser'), h('button', { type: 'button', class: 'bt gris', onclick: repond(false) }, 'Refuser')));
+  explique(); document.title = `${a.maison} demande à entrer · Millions`;
 }
 
 addEventListener('hashchange', va);

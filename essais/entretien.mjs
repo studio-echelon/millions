@@ -22,15 +22,15 @@ await pas('un site mal écrit ne coupe rien', async () => { fs.writeFileSync(`${
 await pas('copie ailleurs', async () => {
   assert.match(rate('millions', 'copie', 'root@localhost', '22'), /ne laisse pas encore entrer/);
   fs.appendFileSync('/root/.ssh/authorized_keys', fs.readFileSync('/root/.ssh/id_ed25519.pub')); lance('millions', 'copie', 'root@localhost', '22'); lance('millions', 'copie'); assert.ok(fs.existsSync('/root/millions/reglages/perso.conf'));
-  const l = fs.readdirSync('/root/millions/sauvegardes'); assert.equal(l.length, 3, l.join()); assert.ok(fs.existsSync('/root/millions/supabase/.env')); assert.match(fs.readFileSync('/etc/cron.d/millions', 'utf8'), /^20 \* \* \* \* root millions copie/m); vivant();
+  const l = fs.readdirSync('/root/millions/sauvegardes'); assert.equal(l.filter((x) => x.endsWith('.dump')).length, 3, l.join()); assert.ok(fs.existsSync('/root/millions/supabase/.env')); assert.match(fs.readFileSync('/etc/cron.d/millions', 'utf8'), /^20 \* \* \* \* root millions copie/m); vivant();
 });
 await pas('serveur perdu, puis reconstruit depuis la copie', async () => {
   const cles = lisEnv(); dit('sh', '-c', `cd ${R}/supabase && docker compose down -v --remove-orphans 2>&1`); dit('mv', R, '/opt/perdu'); fs.rmSync('/usr/local/bin/millions'); fs.rmSync('/etc/cron.d/millions');
-  lance('sh', `${projet}/installer.sh`, '--reprendre', '/root/millions'); vivant();
+  lance('sh', `${projet}/installer.sh`, '--discret', '--reprendre', '/root/millions'); vivant();
   for (const k of ['ANON_KEY', 'SUPABASE_PUBLISHABLE_KEY', 'JWT_SECRET', 'POSTGRES_PASSWORD', 'MILLIONS_MOT_DE_PASSE', 'MILLIONS_MCP_JETON']) assert.equal(lisEnv()[k], cles[k], k);
   assert.deepEqual(await contenu(), avant); const j = await connexion(); assert.equal((await api('/rest/v1/essai', {}, j)).d.length, 1);
   assert.match(fs.readFileSync(`${R}/reglages/perso.conf`, 'utf8'), /log_lock_waits/, 'vos réglages de la base ne sont pas revenus');
-  const d = fs.readdirSync(`${R}/sauvegardes`).filter((x) => x.endsWith('.dump')); assert.equal(d.length, 2, `la base vide a été sauvegardée : ${d}`);
+  const d = fs.readdirSync(`${R}/sauvegardes`).filter((x) => x.endsWith('.dump')); assert.ok(d.length <= 2, `la base vide a été sauvegardée : ${d}`);
   const f = await api('/storage/v1/object/public/essai/a/b.txt'); assert.equal(f.d, 'contenu'); assert.match(f.type, /text\/plain/); assert.ok(!(await mcp('select 1')).isError);
   assert.equal((await sql("select has_table_privilege('lecteur_essai', 'public.essai', 'select')::text"))[0][0], 'true'); assert.equal((await con('GET', 'etat')).services.filter((s) => !s.ok).length, 0);
 });

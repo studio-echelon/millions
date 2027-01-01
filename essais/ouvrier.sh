@@ -84,6 +84,23 @@ verifie "redémarrer" ok
 grep -qx 'compose restart functions' "$SUIVI" || { echo "RATÉ : rien n'a redémarré"; exit 1; }
 demande rm -rf /
 verifie "demande inconnue" erreur
+# Revenir en arrière et gérer les projets : des mots comptés, jamais du texte libre.
+for t in '$(touch /tmp/non)' '@1; id' '-1' '1 2' '' 12; do
+	demande revenir "$t"
+	verifie "moment refusé : « $t »" erreur
+done
+for p in '../principal' 'a;id' '$(id)' 'Majuscule' '-oui' 'un deux' ''; do
+	demande projet creer "$p"
+	verifie "nom de projet refusé : « $p »" erreur
+	demande projet creer bon "${p:-;}"
+	verifie "projet à copier refusé : « ${p:-;} »" erreur
+done
+for d in 'exemple.fr;id' '--projet' 'a b.fr' '$(id).fr' '../x'; do
+	demande projet creer bon '' 0 "$d"
+	verifie "domaine refusé : « $d »" erreur
+done
+demande projet effacer bon
+verifie "geste inconnu sur un projet" erreur
 
 demande secret RESEND_API_KEY 're_$1 #x'
 verifie "une clé pour les fonctions" ok
@@ -98,6 +115,26 @@ case "$rep" in *re_*) echo "RATÉ : la clé est sortie"; exit 1 ;; esac
 demande oublier RESEND_API_KEY
 verifie "retirer la clé" ok
 egal "il n'en reste rien" "$(cat "$T/reglages/fonctions.env")" ''
+
+# Disque plein : une copie coupée au milieu ne doit jamais prendre la place du fichier qui porte toutes les clés.
+VRAI_CP=$(command -v cp) VRAI_GREP=$(command -v grep)
+printf '#!/bin/sh\n[ -e "%s/plein" ] || exec %s "$@"\nfor a; do d=$a; done\nprintf coup >"$d"\nexit 1\n' "$T" "$VRAI_CP" >"$T/bin/cp"
+printf '#!/bin/sh\n[ -e "%s/plein" ] && [ "$1" = -v ] && exit 2\nexec %s "$@"\n' "$T" "$VRAI_GREP" >"$T/bin/grep"
+chmod 755 "$T/bin/cp" "$T/bin/grep"
+demande secret AUTRE_CLE abc
+verifie "une clé avant la panne" ok
+copie=$(cat "$T/supabase/.env")
+cles=$(cat "$T/reglages/fonctions.env")
+touch "$T/plein"
+demande regler SITE_URL https://plein.fr
+verifie "disque plein : le réglage est refusé" erreur
+demande secret RESEND_API_KEY re_2
+verifie "disque plein : la clé est refusée" erreur
+demande oublier AUTRE_CLE
+verifie "disque plein : rien n'est retiré non plus" erreur
+rm "$T/plein" "$T/bin/cp" "$T/bin/grep"
+egal "disque plein : les réglages sont entiers" "$(cat "$T/supabase/.env")" "$copie"
+egal "disque plein : les clés des fonctions aussi" "$(cat "$T/reglages/fonctions.env")" "$cles"
 
 # Un lien posé à la place d'une demande ferait lire à root un fichier choisi par un autre.
 id=$(printf '%024x' 900)

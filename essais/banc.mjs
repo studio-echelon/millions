@@ -21,6 +21,9 @@ function ouvrier(racine, essaiTsv) {
     if (quoi === 'journaux') return ['ok', `une ligne de ${a[0]}`]; if (quoi === 'redemarrer') return ['ok', `${a[0]} est reparti`];
     if (quoi === 'reglages') return ['ok', [...[...genre].map(([n, g]) => `${n}=${g === 'secret' ? (env.get(n) ? 1 : '') : env.get(n) ?? ''}`), ...[...cles].map((c) => `secret:${c}`)].join('\n')];
     if (quoi === 'regler') { for (let i = 0; i < a.length; i += 2) env.set(a[i], a[i + 1]); return ['ok', 'en place']; }
+    if (quoi === 'revenir') return ['ok', a[0] === 'annuler' ? 'La base d’avant le retour est revenue.' : 'La base est revenue.'];
+    if (quoi === 'projets') return ['ok', 'principal\thttp://localhost/\t1830\t14\t\t3200\nboutique\thttp://boutique.localhost/\t1254\t13\t\t3200\nboutique-essai\thttp://boutique-essai.localhost/\t1190\t13\tboutique\t3200'];
+    if (quoi === 'projet') return ['ok', a[0] === 'changements' ? '20270101120000 ajoute_avis\n20270101130000 index_avis' : 'C’est fait.'];
     if (quoi === 'secret') { cles.add(a[0]); return ['ok', 'en place']; } if (quoi === 'oublier') { cles.delete(a[0]); return ['ok', 'en place']; } return ['erreur', 'demande inconnue'];
   };
   const t = setInterval(() => { for (const f of fs.readdirSync(D)) if (f.endsWith('.demande')) { const l = fs.readFileSync(path.join(D, f), 'utf8').split('\n'); fs.rmSync(path.join(D, f)); vus.push(l); const r = path.join(P, f.replace('.demande', '.reponse')); fs.writeFileSync(`${r}.neuf`, `${faire(l).join('\n')}\n`); fs.renameSync(`${r}.neuf`, r); } }, 60);
@@ -44,7 +47,7 @@ export async function banc({ port = 4100, panne = [], ecriture = false, alerte =
     create table public.messages(id serial primary key, courriel text, texte text); create table public.journal(quand timestamptz default now(), quoi text); insert into journal(quoi) values('ouverture');`);
   // Le même fichier que sur un vrai serveur, joué comme le ferait psql (\gexec compris).
   const jeton = 'jeton-mcp-essai-'.repeat(3);
-  for (const q of fs.readFileSync(path.join(ICI, '../serveur/lecture.sql'), 'utf8').replace(/^--.*$/gm, '').replaceAll(":'jeton'", `'${jeton}'`).split(/;\n|(?<=\\gexec)\n/)) {
+  for (const q of fs.readFileSync(path.join(ICI, '../serveur/lecture.sql'), 'utf8').replace(/^(--|\\getenv).*$/gm, '').replaceAll(":'jeton'", `'${jeton}'`).split(/;\n|(?<=\\gexec)\n/)) {
     if (!q.trim()) continue; const r = await c.query(q.replace('\\gexec', '')); if (q.includes('\\gexec')) for (const l of r.rows) await c.query(Object.values(l)[0]);
   }
   await c.query('analyze'); await c.end();
@@ -70,7 +73,7 @@ export async function banc({ port = 4100, panne = [], ecriture = false, alerte =
     if (q.method === 'DELETE') { for (const x of d().prefixes) objets.delete(`${p[1]}/${x}`); return J(s, []); }
     const k = p.slice(1).join('/'); if (objets.has(k) && q.headers['x-upsert'] !== 'true') { s.writeHead(400); return s.end('{"message":"Ce fichier existe déjà"}'); } objets.set(k, b.length); const w = base.getPgClient(); await w.connect(); await w.query('insert into storage.objects(bucket_id,name,metadata) values($1,$2,$3) on conflict(bucket_id,name) do update set metadata=excluded.metadata, updated_at=now()', [p[1], p.slice(2).join('/'), { size: b.length }]); await w.end(); J(s, { Key: k });
   }).listen(P.stock);
-  const env = { ...process.env, PORT: port, MILLIONS_TRANSFERT_SSL: 'disable', MILLIONS_MOT_DE_PASSE: 'mot-de-passe-essai', MILLIONS_SECRET: 'x'.repeat(40), MILLIONS_ADRESSE_PUBLIQUE: 'http://api.exemple.fr', MILLIONS_STUDIO: 'http://studio.exemple.fr', MILLIONS_COUT_MENSUEL: '17.64', MILLIONS_MCP_JETON: 'jeton-mcp-essai-'.repeat(3), MILLIONS_MCP_ECRITURE: ecriture ? '1' : '0', MILLIONS_SAUVEGARDES: sauv, MILLIONS_ALERTE_URL: alerte, MILLIONS_VEILLE_MS: veille, POSTGRES_HOST: 'localhost', POSTGRES_PORT: P.pg, POSTGRES_PASSWORD: 'essai', SERVICE_ROLE_KEY: 'cle-service', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_exemple', SUPABASE_SECRET_KEY: 'sb_secret_exemple', MILLIONS_AUTH_URL: `http://localhost:${P.auth}`, MILLIONS_STOCKAGE_URL: `http://localhost:${P.stock}` };
+  const env = { ...process.env, PORT: port, MILLIONS_TRANSFERT_SSL: 'disable', MILLIONS_MOT_DE_PASSE: 'mot-de-passe-essai', MILLIONS_SECRET: 'x'.repeat(40), MILLIONS_ADRESSE_PUBLIQUE: 'http://api.exemple.fr', MILLIONS_STUDIO: 'http://studio.exemple.fr', MILLIONS_ADRESSE_CONSOLE: `http://localhost:${port}`, MILLIONS_COUT_MENSUEL: '17.64', MILLIONS_MCP_JETON: 'jeton-mcp-essai-'.repeat(3), MILLIONS_MCP_ECRITURE: ecriture ? '1' : '0', MILLIONS_SAUVEGARDES: sauv, MILLIONS_ALERTE_URL: alerte, MILLIONS_VEILLE_MS: veille, POSTGRES_HOST: 'localhost', POSTGRES_PORT: P.pg, POSTGRES_PASSWORD: 'essai', SERVICE_ROLE_KEY: 'cle-service', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_exemple', SUPABASE_SECRET_KEY: 'sb_secret_exemple', MILLIONS_AUTH_URL: `http://localhost:${P.auth}`, MILLIONS_STOCKAGE_URL: `http://localhost:${P.stock}` };
   const TSV = path.join(ICI, '../serveur/reglages.tsv'); const at = ouvrier(path.join(tmp, 'atelier'), TSV); fs.mkdirSync(path.join(tmp, 'fonctions', 'main'), { recursive: true });
   Object.assign(env, { MILLIONS_ATELIER: path.join(tmp, 'atelier'), MILLIONS_REGLAGES: TSV, MILLIONS_FONCTIONS: path.join(tmp, 'fonctions'), MILLIONS_FONCTIONS_URL: `http://localhost:${P.auth}/fn`, MILLIONS_META_URL: `http://localhost:${P.auth}` });
   for (const k of ['AUTH', 'REST', 'REALTIME', 'STOCKAGE', 'FONCTIONS']) env[`MILLIONS_SONDE_${k}`] = `localhost:${panne.includes(k) ? 1 : P.auth}`;

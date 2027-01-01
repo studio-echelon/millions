@@ -5,27 +5,94 @@ ENABLE_EMAIL_AUTOCONFIRM	choix	true|false	site	Entrer sans confirmer son courrie
 ENABLE_ANONYMOUS_USERS	choix	true|false	site	Visiteurs sans compte	Ils reçoivent un compte vide qu’ils peuvent compléter plus tard
 MILLIONS_MDP_MIN	texte	([6-9]|[1-5][0-9]|6[0-4])	site	Longueur minimum des mots de passe	6 d’origine, 8 conseillés
 JWT_EXPIRY	texte	[1-9][0-9]{2,5}	site	Durée d’une connexion, en secondes	Renouvelée toute seule tant que la personne est là. 3600 d’origine
-GOOGLE_ENABLED	choix	true|false	connexion	Google	Connexion avec Google
+GOOGLE_ENABLED	choix	true|false	connexion	Google	Créez l’application sur console.cloud.google.com, page Identifiants
 GOOGLE_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Google, identifiant	Client ID, donné par Google
 GOOGLE_SECRET	secret	[^'\\]{0,3000}	connexion	Google, secret	Client secret, donné par Google
-GITHUB_ENABLED	choix	true|false	connexion	GitHub	Connexion avec GitHub
-GITHUB_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	GitHub, identifiant	Client ID, donné par GitHub
-GITHUB_SECRET	secret	[^'\\]{0,3000}	connexion	GitHub, secret	Client secret, donné par GitHub
-DISCORD_ENABLED	choix	true|false	connexion	Discord	Connexion avec Discord
-DISCORD_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Discord, identifiant	Client ID, donné par Discord
-DISCORD_SECRET	secret	[^'\\]{0,3000}	connexion	Discord, secret	Client secret, donné par Discord
-APPLE_ENABLED	choix	true|false	connexion	Apple	Connexion avec Apple
+APPLE_ENABLED	choix	true|false	connexion	Apple	Créez un Services ID sur developer.apple.com. Son secret se renouvelle tous les six mois
 APPLE_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Apple, identifiant	Client ID, donné par Apple
 APPLE_SECRET	secret	[^'\\]{0,3000}	connexion	Apple, secret	Client secret, donné par Apple
-FACEBOOK_ENABLED	choix	true|false	connexion	Facebook	Connexion avec Facebook
-FACEBOOK_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Facebook, identifiant	Client ID, donné par Facebook
-FACEBOOK_SECRET	secret	[^'\\]{0,3000}	connexion	Facebook, secret	Client secret, donné par Facebook
-AZURE_ENABLED	choix	true|false	connexion	Microsoft	Connexion avec Microsoft
+GITHUB_ENABLED	choix	true|false	connexion	GitHub	Créez l’application sur github.com/settings/developers
+GITHUB_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	GitHub, identifiant	Client ID, donné par GitHub
+GITHUB_SECRET	secret	[^'\\]{0,3000}	connexion	GitHub, secret	Client secret, donné par GitHub
+AZURE_ENABLED	choix	true|false	connexion	Microsoft	Inscrivez l’application sur entra.microsoft.com
 AZURE_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Microsoft, identifiant	Client ID, donné par Microsoft
 AZURE_SECRET	secret	[^'\\]{0,3000}	connexion	Microsoft, secret	Client secret, donné par Microsoft
-TWITCH_ENABLED	choix	true|false	connexion	Twitch	Connexion avec Twitch
+AZURE_URL	texte	(https://[A-Za-z0-9._:/-]+)?	connexion	Microsoft, annuaire	Pour n’accepter que votre société : https://login.microsoftonline.com/ suivi de l’identifiant de l’annuaire. Vide : tous les comptes
+FACEBOOK_ENABLED	choix	true|false	connexion	Facebook	Créez l’application sur developers.facebook.com
+FACEBOOK_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Facebook, identifiant	Client ID, donné par Facebook
+FACEBOOK_SECRET	secret	[^'\\]{0,3000}	connexion	Facebook, secret	Client secret, donné par Facebook
+DISCORD_ENABLED	choix	true|false	connexion	Discord	Créez l’application sur discord.com/developers
+DISCORD_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Discord, identifiant	Client ID, donné par Discord
+DISCORD_SECRET	secret	[^'\\]{0,3000}	connexion	Discord, secret	Client secret, donné par Discord
+TWITCH_ENABLED	choix	true|false	connexion	Twitch	Créez l’application sur dev.twitch.tv/console
 TWITCH_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Twitch, identifiant	Client ID, donné par Twitch
 TWITCH_SECRET	secret	[^'\\]{0,3000}	connexion	Twitch, secret	Client secret, donné par Twitch
+X_ENABLED	choix	true|false	connexion	X	Créez l’application sur developer.x.com, avec OAuth 2.0
+X_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	X, identifiant	Client ID, donné par X
+X_SECRET	secret	[^'\\]{0,3000}	connexion	X, secret	Client secret, donné par X
+LINKEDIN_OIDC_ENABLED	choix	true|false	connexion	LinkedIn	Créez l’application sur linkedin.com/developers, avec « Sign In with LinkedIn using OpenID Connect »
+LINKEDIN_OIDC_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	LinkedIn, identifiant	Client ID, donné par LinkedIn
+LINKEDIN_OIDC_SECRET	secret	[^'\\]{0,3000}	connexion	LinkedIn, secret	Client secret, donné par LinkedIn
+SLACK_OIDC_ENABLED	choix	true|false	connexion	Slack	Créez l’application sur api.slack.com/apps
+SLACK_OIDC_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Slack, identifiant	Client ID, donné par Slack
+SLACK_OIDC_SECRET	secret	[^'\\]{0,3000}	connexion	Slack, secret	Client secret, donné par Slack
+GITLAB_ENABLED	choix	true|false	connexion	GitLab	Créez l’application dans les réglages de votre compte GitLab
+GITLAB_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	GitLab, identifiant	Client ID, donné par GitLab
+GITLAB_SECRET	secret	[^'\\]{0,3000}	connexion	GitLab, secret	Client secret, donné par GitLab
+GITLAB_URL	texte	(https?://[A-Za-z0-9._:/-]+)?	connexion	GitLab, adresse	Seulement si vous avez votre propre GitLab. Vide : gitlab.com
+BITBUCKET_ENABLED	choix	true|false	connexion	Bitbucket	Créez un « OAuth consumer » dans les réglages de votre espace Bitbucket
+BITBUCKET_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Bitbucket, identifiant	Client ID, donné par Bitbucket
+BITBUCKET_SECRET	secret	[^'\\]{0,3000}	connexion	Bitbucket, secret	Client secret, donné par Bitbucket
+NOTION_ENABLED	choix	true|false	connexion	Notion	Créez une intégration publique sur notion.so/my-integrations
+NOTION_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Notion, identifiant	Client ID, donné par Notion
+NOTION_SECRET	secret	[^'\\]{0,3000}	connexion	Notion, secret	Client secret, donné par Notion
+SPOTIFY_ENABLED	choix	true|false	connexion	Spotify	Créez l’application sur developer.spotify.com/dashboard
+SPOTIFY_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Spotify, identifiant	Client ID, donné par Spotify
+SPOTIFY_SECRET	secret	[^'\\]{0,3000}	connexion	Spotify, secret	Client secret, donné par Spotify
+FIGMA_ENABLED	choix	true|false	connexion	Figma	Créez l’application sur figma.com/developers
+FIGMA_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Figma, identifiant	Client ID, donné par Figma
+FIGMA_SECRET	secret	[^'\\]{0,3000}	connexion	Figma, secret	Client secret, donné par Figma
+ZOOM_ENABLED	choix	true|false	connexion	Zoom	Créez l’application sur marketplace.zoom.us
+ZOOM_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Zoom, identifiant	Client ID, donné par Zoom
+ZOOM_SECRET	secret	[^'\\]{0,3000}	connexion	Zoom, secret	Client secret, donné par Zoom
+SNAPCHAT_ENABLED	choix	true|false	connexion	Snapchat	Créez l’application sur kit.snapchat.com
+SNAPCHAT_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Snapchat, identifiant	Client ID, donné par Snapchat
+SNAPCHAT_SECRET	secret	[^'\\]{0,3000}	connexion	Snapchat, secret	Client secret, donné par Snapchat
+KAKAO_ENABLED	choix	true|false	connexion	Kakao	Créez l’application sur developers.kakao.com
+KAKAO_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Kakao, identifiant	Client ID, donné par Kakao
+KAKAO_SECRET	secret	[^'\\]{0,3000}	connexion	Kakao, secret	Client secret, donné par Kakao
+WORKOS_ENABLED	choix	true|false	connexion	WorkOS	Les clés sont sur dashboard.workos.com
+WORKOS_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	WorkOS, identifiant	Client ID, donné par WorkOS
+WORKOS_SECRET	secret	[^'\\]{0,3000}	connexion	WorkOS, secret	Client secret, donné par WorkOS
+FLY_ENABLED	choix	true|false	connexion	Fly.io	Les clés se demandent à Fly.io
+FLY_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Fly.io, identifiant	Client ID, donné par Fly.io
+FLY_SECRET	secret	[^'\\]{0,3000}	connexion	Fly.io, secret	Client secret, donné par Fly.io
+KEYCLOAK_ENABLED	choix	true|false	connexion	Keycloak	Créez un client OpenID Connect dans votre Keycloak. Dans votre code, ajoutez scopes : openid
+KEYCLOAK_CLIENT_ID	texte	[A-Za-z0-9._:,-]{0,300}	connexion	Keycloak, identifiant	Client ID, donné par Keycloak
+KEYCLOAK_SECRET	secret	[^'\\]{0,3000}	connexion	Keycloak, secret	Client secret, donné par Keycloak
+KEYCLOAK_URL	texte	(https?://[A-Za-z0-9._:/-]+)?	connexion	Keycloak, adresse	Avec le royaume : https://compte.exemple.fr/realms/monroyaume
+WEB3_ETHEREUM_ENABLED	choix	true|false	connexion	Portefeuille Ethereum	MetaMask et les autres. Rien à créer ailleurs : la personne signe un message
+WEB3_SOLANA_ENABLED	choix	true|false	connexion	Portefeuille Solana	Phantom et les autres. Rien à créer ailleurs : la personne signe un message
+ENABLE_PHONE_SIGNUP	choix	true|false	telephone	Entrer avec un numéro de téléphone	Un code arrive par SMS. Votre fournisseur vous facture chaque message
+SMS_PROVIDER	liste	twilio|twilio_verify|vonage|messagebird|textlocal	telephone	Fournisseur de SMS	
+SMS_TWILIO_ACCOUNT_SID	texte	(AC[A-Za-z0-9]{10,60})?	telephone	Twilio, compte	Account SID, commence par AC
+SMS_TWILIO_MESSAGE_SERVICE_SID	texte	([A-Z]{2}[A-Za-z0-9]{10,60}|[+][0-9]{6,15})?	telephone	Twilio, service	Messaging Service SID ou numéro d’envoi. Pour Twilio Verify, le SID du service, qui commence par VA
+SMS_TWILIO_AUTH_TOKEN	secret	[^'\\]{0,3000}	telephone	Twilio, jeton	Auth Token
+SMS_VONAGE_API_KEY	texte	[A-Za-z0-9]{0,60}	telephone	Vonage, clé	
+SMS_VONAGE_FROM	texte	[A-Za-z0-9 +]{0,15}	telephone	Vonage, expéditeur	Nom ou numéro affiché
+SMS_VONAGE_API_SECRET	secret	[^'\\]{0,3000}	telephone	Vonage, secret	
+SMS_MESSAGEBIRD_ORIGINATOR	texte	[A-Za-z0-9 +]{0,15}	telephone	MessageBird, expéditeur	Nom ou numéro affiché
+SMS_MESSAGEBIRD_ACCESS_KEY	secret	[^'\\]{0,3000}	telephone	MessageBird, clé	
+SMS_TEXTLOCAL_SENDER	texte	[A-Za-z0-9 +]{0,15}	telephone	Textlocal, expéditeur	Nom affiché
+SMS_TEXTLOCAL_API_KEY	secret	[^'\\]{0,3000}	telephone	Textlocal, clé	
+SMS_TEMPLATE	texte	([^'"\\$]{0,120}[{][{] ?[.]Code ?[}][}][^'"\\$]{0,60})?	telephone	Texte du SMS	Avec {{ .Code }} à la place du code. Vide : « Your code is 123456 »
+MILLIONS_SMS_PAR_HEURE	texte	[1-9][0-9]{0,5}	telephone	SMS par heure, au plus	30 d’origine : la limite protège votre facture
+SMS_TEST_OTP	texte	([0-9]{6,15}:[0-9]{4,10}(,[0-9]{6,15}:[0-9]{4,10})*)?	telephone	Numéros d’essai	Un numéro et son code, sans rien envoyer : 33600000000:123456. À vider une fois l’essai fini
+MILLIONS_MFA_TELEPHONE	choix	true|false	telephone	Double contrôle par SMS	En plus de l’application de codes, déjà permise
+CAPTCHA_ENABLED	choix	true|false	robots	Demander une preuve à l’entrée	Votre page doit envoyer le jeton reçu, sinon plus personne n’entre : options.captchaToken dans supabase-js
+CAPTCHA_PROVIDER	liste	turnstile|hcaptcha	robots	Service	
+CAPTCHA_SECRET	secret	[^'\\]{0,3000}	robots	Clé secrète	Donnée par Cloudflare Turnstile ou par hCaptcha
+SAML_ENABLED	choix	true|false	entreprise	Permettre la connexion d’entreprise	Chaque entreprise se branche ensuite ici, avec le domaine de ses adresses
 SMTP_HOST	texte	[A-Za-z0-9.-]{3,200}	courriels	Serveur d’envoi	Par exemple smtp.resend.com ou smtp-relay.brevo.com
 SMTP_PORT	texte	25|465|587|2465|2500|2525|2587	courriels	Port	587 le plus souvent, 465 sinon
 SMTP_USER	texte	[A-Za-z0-9._%+@=-]{1,200}	courriels	Identifiant	

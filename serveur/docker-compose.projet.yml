@@ -1,0 +1,39 @@
+# Un projet de plus sur le même serveur : mêmes services, rangés à part, avec leur base, leurs clés et leurs réseaux.
+# Les noms fixes de Supabase s'effacent : deux projets ne peuvent pas porter les mêmes.
+# Le Caddy du premier projet tient les ports 80 et 443, s'occupe de HTTPS et envoie ici ce qui revient à ce projet.
+services:
+  studio: { container_name: !reset null }
+  api-gw: { container_name: !reset null }
+  auth: { container_name: !reset null }
+  rest: { container_name: !reset null }
+  realtime: { container_name: !reset null }
+  storage: { container_name: !reset null }
+  imgproxy: { container_name: !reset null }
+  meta: { container_name: !reset null }
+  functions: { container_name: !reset null }
+  db: { container_name: !reset null }
+  supavisor: { container_name: !reset null }
+  sauvegarde: { container_name: !reset null }
+  continu: { container_name: !reset null }
+  console:
+    container_name: !reset null
+    image: ${COMPOSE_PROJECT_NAME}-console:local
+    environment:
+      MILLIONS_PROJET: "oui"
+  guichet:
+    container_name: !reset null
+    image: ${COMPOSE_PROJECT_NAME}-console:local
+  caddy:
+    container_name: ${COMPOSE_PROJECT_NAME}-caddy
+    ports: !reset []
+    networks: [default, projets]
+    environment:
+      MILLIONS_API: ${MILLIONS_ICI_API}
+      MILLIONS_CONSOLE: ${MILLIONS_ICI_CONSOLE}
+      MILLIONS_SCHEMA: ${MILLIONS_SCHEMA:-https}
+      MILLIONS_FACADE: "oui"
+      MILLIONS_RELAIS: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+networks:
+  projets:
+    external: true
+    name: supabase_projets

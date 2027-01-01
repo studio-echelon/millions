@@ -1,0 +1,9 @@
+# Posé sur le premier projet quand il y en a d'autres : son Caddy les joint par un réseau à eux.
+# Ce réseau ne porte que les Caddy : les bases et les services de deux projets ne se voient pas.
+services:
+  caddy:
+    networks: [default, projets]
+networks:
+  projets:
+    external: true
+    name: supabase_projets

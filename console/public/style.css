@@ -150,7 +150,7 @@ tbody tr.clic{cursor:pointer}tbody tr.clic:hover td{background:var(--survol)}
 .ligne:last-child{border:0}
 .ligne .qui{min-width:0;flex:1}.ligne .qui b{display:block;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ligne .qui small{font-size:13px;line-height:18px;color:var(--second)}
-.initiale{width:40px;height:40px;border-radius:20px;flex:none;display:grid;place-items:center;background:var(--bleu-c);color:var(--bleu);font-weight:600;font-size:16px;text-transform:uppercase}
+.initiale{width:40px;height:40px;border-radius:20px;flex:none;display:grid;place-items:center;background:var(--bleu-c);color:var(--bleu);font-weight:600;font-size:16px;text-transform:uppercase}.initiale.attend{background:var(--creux);color:var(--second)}
 .liste{padding:4px 8px}
 .seaux{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .seaux .bt[aria-current]{background:var(--actif);color:var(--actif-t)}
@@ -188,6 +188,16 @@ pre{background:var(--creux);border-radius:16px;padding:20px;overflow:auto;font:4
 .choix [aria-pressed=true]{background:var(--actif);color:var(--actif-t)}
 
 dialog.reglettes label.c small{display:block;margin:2px 0 0;font:400 13px/18px var(--texte,inherit);font-family:inherit}dialog.reglettes .bascule{padding:0}dialog.reglettes .cle{margin:8px 0 0}
+
+/* retour en arrière, équipe, accord */
+.etapes.ample{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.pile>:empty{display:none}.etapes .arrive h2{margin-bottom:14px}
+.retour{display:flex;align-items:center;justify-content:space-between;gap:20px 32px;flex-wrap:wrap;margin-bottom:16px}.retour h2{margin-bottom:4px}.retour p{color:var(--second);max-width:52ch}.retour>div:first-child{flex:1 1 300px}
+.retour form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.retour form .champ{width:232px;font-variant-numeric:tabular-nums}.retour .seaux,.retour .boutons{margin:0}
+.retour .cle{margin:0;flex:0 1 auto;max-width:100%}
+.file{height:6px;border-radius:3px;background:var(--rail);overflow:hidden}.file i{display:block;height:100%;width:40%;border-radius:3px;background:var(--bleu);animation:file 1.5s var(--mvt) infinite}@keyframes file{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+.roles{display:grid;gap:8px}.roles label{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:16px;background:var(--creux);cursor:pointer}.roles label:has(:checked){background:var(--bleu-c)}.roles input{margin:3px 0 0;accent-color:var(--bleu-f);flex:none}.roles b{display:block;font-weight:550}.roles small{display:block;font-size:13px;line-height:18px;color:var(--second)}
+.carnet b{font-weight:550}.carnet span{overflow-wrap:anywhere}.boutons.debut{justify-content:flex-start}.boutons.debut .bt{flex:none}
+.entree form.accord .note{min-height:54px;font-size:14px;line-height:18px;margin:0 0 4px}.entree form.accord>.diamant{max-width:260px}.entree form.accord h1{font-size:38px}
 
 /* transfert */
 .venir form{display:grid;gap:12px}.venir form>p{color:var(--second);font-size:14px;line-height:20px;margin:-4px 0 12px}.venir .erreur{color:var(--rouge-e);font-size:15px;margin:0}
@@ -368,11 +378,11 @@ dialog.tiroir form{display:flex;flex-direction:column;align-items:stretch}
 
 .passages{list-style:none;margin:8px 0 0;padding:0}.passages li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--filet);font-size:15px}.passages li:last-child{border:0}.passages span{color:var(--second);overflow-wrap:anywhere}.passages b{font-weight:550;white-space:nowrap}.passages .rate b{color:var(--rouge-e)}
 .recu .boutons{margin-top:20px;display:flex;flex-wrap:wrap;justify-content:flex-start}.recu .boutons .bt{flex:none;width:auto}.recu .boutons .gris{color:var(--encre)}.venir .onglets{justify-self:start}.venir [hidden]{display:none}textarea.code{font-family:var(--mono,monospace);font-size:14px;line-height:21px}dialog.large{padding:24px;width:min(860px,calc(100vw - 24px))}dialog.large .defile{max-height:56vh;margin:16px 0}
-@media(max-width:1100px){.veille,.cote{grid-column:span 12}.etapes,.etapes.egales,.deux{grid-template-columns:minmax(0,1fr)}.menu{display:flex;max-height:none;padding:6px}.menu button{width:auto;flex:none}.menu button small{display:none}}
+@media(max-width:1100px){.veille,.cote{grid-column:span 12}.etapes:is(*,.egales,.ample),.deux{grid-template-columns:minmax(0,1fr)}.menu{display:flex;max-height:none;padding:6px}.menu button{width:auto;flex:none}.menu button small{display:none}}
 @media(max-width:760px){
   .cadre{display:block}
   nav{position:fixed;inset:auto 12px max(12px,env(safe-area-inset-bottom));height:auto;flex-direction:row;justify-content:space-between;gap:0;padding:5px;border-radius:18px;background:var(--verre);backdrop-filter:blur(20px) saturate(1.6);box-shadow:0 0 0 1px rgb(0 0 0/.05),0 12px 32px rgb(20 30 40/.18);z-index:10}
-  nav .logo,nav a span,nav .bas,nav .sortie,nav .chercher span,nav .chercher kbd,nav a:is([data-p=schema],[data-p=sauvegardes],[data-p=transfert],[data-p=commandes],[data-p=branchement]){display:none}
+  nav .logo,nav a span,nav .bas,nav .sortie,nav .chercher span,nav .chercher kbd,nav .moi,nav a:is([data-p=schema],[data-p=projets],[data-p=equipe],[data-p=sauvegardes],[data-p=transfert],[data-p=commandes],[data-p=branchement]){display:none}
   nav{overflow:visible}nav .chercher{order:9;width:48px;height:46px;padding:0;justify-content:center;margin:0;background:none;box-shadow:none}.curseur{border-radius:14px;background:var(--bleu-c);box-shadow:none}
   nav a{width:48px;height:46px;padding:0;justify-content:center;border-radius:23px}
   nav .i{width:22px;height:22px}
@@ -385,6 +395,7 @@ dialog.tiroir form{display:flex;flex-direction:column;align-items:stretch}
   .bloc{padding:20px;border-radius:22px}.quatre.bloc{padding:20px 0}.grille,.bloc.liste{padding:0}.menu.bloc{padding:6px}
   .defile{max-height:60dvh}
   .claude{grid-template-columns:minmax(0,1fr);padding:28px 20px;border-radius:18px;gap:24px}
+  .retour form,.retour form .champ{width:100%}.retour form .seaux{flex:1}.retour form>.bt{flex:1 1 100%}
   .ligne{gap:12px;padding:8px 8px 8px 12px}.ligne .puce:not(.non,.ok){display:none}
   dialog{margin:auto auto 12px}dialog.palette{margin:12px auto auto}dialog.tiroir{border-radius:0}.col{grid-template-columns:minmax(0,1fr) 44px}.col .rond{grid-row:1;grid-column:2}.col select.champ,.col .coche{grid-column:1/3}.col{padding-bottom:12px;border-bottom:1px solid var(--filet)}
   .structure{padding:0 20px 20px}.structure .ligne b{min-width:0}.barres{padding:16px}.barres>div{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.barres>div>div{grid-column:1/3;grid-row:2;height:10px}.editeur{grid-template-columns:32px minmax(0,1fr)}.carte{height:calc(100dvh - 210px)}.deux.sql .pretes{order:2;display:block}.deux.sql .pretes button{width:100%}.deux.sql .pretes .bt.nu{width:44px}.barre form{flex:1 1 100%;order:1}.barre form~*{order:2}.activite .onglets{width:100%}.activite .onglets button{flex:1;padding:0 4px;font-size:13px}

@@ -107,6 +107,11 @@ export function creerVeille({ dossier, etat, bassin, nom, alerteUrl, battementUr
     if (ext.erreur) p('sauvegarde', 'urgent', 'La dernière sauvegarde a échoué', ext.erreur, 'Vérifier la place sur le disque, puis relancer une sauvegarde');
     else if (!e.sauvegarde) p('sauvegarde', 'attention', 'Aucune sauvegarde', 'Rien à remettre en cas de problème.', 'Lancer une sauvegarde');
     else if (e.sauvegardeEnRetard) p('sauvegarde', 'attention', 'Les sauvegardes ont pris du retard', `La dernière date de ${nb((Date.now() - new Date(e.sauvegarde.date)) / H)} heures.`, 'Sur le serveur : millions journaux sauvegarde');
+    const c = e.continu; const vieux = c && Date.now() - (c.jusque || 0);
+    if (c && !c.ok) p('continu', 'attention', 'Le journal continu est en panne', `${c.message || 'Il ne note plus rien'}. On ne peut plus revenir à une minute récente.`, 'Sur le serveur : millions journaux continu');
+    else if (c?.depuis && vieux > 15 * 60000) p('continu', 'attention', 'Le journal continu a pris du retard', `On ne peut pas revenir plus tard que ${nb(vieux / 60000)} minutes en arrière.`, 'Sur le serveur : millions journaux continu');
+    if (e.secours?.etat === 'muet') p('secours', 'attention', 'Le serveur de secours ne répond plus', `Plus de nouvelles depuis ${nb((Date.now() - e.secours.vu) / 60000)} minutes. Si celui-ci meurt, rien ne prendra la suite.`, 'Sur le serveur de secours : millions');
+    else if (e.secours?.etat === 'erreur' || (e.secours?.etat === 'ok' && e.secours.message)) p('secours', 'attention', 'Le serveur de secours demande un geste', `Il le dit ainsi : ${e.secours.message}.`, 'Sur ce serveur : millions secours, avec l\'adresse du second');
     if (!ext.copie) p('copie', 'attention', 'Les sauvegardes ne quittent pas ce serveur', 'Si le serveur meurt, elles meurent avec lui.', 'Sur le serveur : millions copie utilisateur@autre-serveur');
     else if (Date.now() - ext.copie > 49 * H) p('copie', 'attention', 'La copie externe des sauvegardes est en retard', `La dernière date de ${nb((Date.now() - ext.copie) / J)} jours.`, 'Sur le serveur : millions copie, et lire son message');
     // « supabase-mail » est l'exemple de Supabase : ce serveur-là n'existe pas.

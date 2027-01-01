@@ -154,9 +154,10 @@ async function gerer(c) {
 
 /* ---------- porte ---------- */
 let enMain = 0; // octets reçus et pas encore traités, toutes demandes confondues : au-delà, on refuse au lieu de manquer de mémoire
-async function lis(req, max) {
-  const l = []; let t = 0;
-  try { for await (const x of req) { t += x.length; enMain += x.length; if (t > max) throw new Refus(413, 'Trop lourd'); if (enMain > 64e6) throw new Refus(503, 'Trop de monde, réessayez', { 'retry-after': 2, connection: 'close' }); l.push(x); } return Buffer.concat(l); } finally { enMain -= t; }
+const parts = new Map(); const PART = 8e6; // et personne n'en prend plus qu'une part : des envois qui traînent ne ferment pas la porte aux autres
+async function lis(req, max, qui) {
+  const l = []; let t = 0; const ajoute = (k) => { const p = (parts.get(qui) || 0) + k; if (p > 0) parts.set(qui, p); else parts.delete(qui); return p; };
+  try { for await (const x of req) { t += x.length; enMain += x.length; if (ajoute(x.length) > PART) throw new Refus(429, 'Trop d’envois en même temps', { 'retry-after': 5, connection: 'close' }); if (t > max) throw new Refus(413, 'Trop lourd'); if (enMain > 64e6) throw new Refus(503, 'Trop de monde, réessayez', { 'retry-after': 2, connection: 'close' }); l.push(x); } return Buffer.concat(l); } finally { enMain -= t; ajoute(-t); }
 }
 const vivante = () => Promise.race([bassin.query('select 1').then(() => true, () => false), dort(2000).then(() => false)]);
 const ENTETES = { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
@@ -167,12 +168,13 @@ const serveur = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') return rep(204, undefined, { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-max-age': '86400' });
     if (req.method === 'GET' && req.url === '/sante') return rep(200, { attente: file.length, ecrits, paquets, base: !panneJusqua && await vivante() });
     if (req.method !== 'POST') throw new Refus(404, 'Rien ici');
-    const json = async (max) => { const b = await lis(req, max); try { return JSON.parse(b); } catch { throw new Refus(400, 'JSON illisible'); } }; let r;
+    const json = async (c, max) => { const b = await lis(req, max, c.sub); let d; try { d = JSON.parse(b); } catch { throw new Refus(400, 'JSON illisible'); } return [c, d]; }; let r;
     // On sait qui parle avant de lire ce qu'il envoie.
-    if (p === 'messages') r = await messages(personne(req), await json(4e6)); else if (p === 'payer') r = await payer(personne(req), await json(4000)); else if (p === 'gerer') r = await gerer(personne(req));
-    else if (p === 'stripe') r = await evenement(req, await lis(req, 1e6)); else throw new Refus(404, 'Rien ici');
+    if (p === 'messages') r = await messages(...await json(personne(req), 4e6)); else if (p === 'payer') r = await payer(...await json(personne(req), 4000)); else if (p === 'gerer') r = await gerer(personne(req));
+    else if (p === 'stripe') r = await evenement(req, await lis(req, 1e6, 'stripe')); else throw new Refus(404, 'Rien ici');
     rep(...r);
   } catch (e) { if (!(e instanceof Refus)) console.error('Guichet :', e.code || '', e.message); rep(e instanceof Refus ? e.code : 503, { message: e instanceof Refus ? e.message : 'Réessayez' }, e instanceof Refus ? { ...e.plus, ...(e.code === 413 ? { connection: 'close' } : {}) } : {}); }
 });
-serveur.keepAliveTimeout = 65000; serveur.listen({ port: Number(E.PORT || 4001), host: '0.0.0.0', backlog: 4096 }, () => console.log('Guichet ouvert'));
+serveur.keepAliveTimeout = 65000; serveur.requestTimeout = 30000; // un envoi qui n'en finit pas est coupé
+ serveur.listen({ port: Number(E.PORT || 4001), host: '0.0.0.0', backlog: 4096 }, () => console.log('Guichet ouvert'));
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, async () => { if (ferme) return; ferme = true; serveur.close(); const t = Date.now(); while ((file.length || enVol) && Date.now() - t < 9000) await dort(20); await dort(50); process.exit(0); }); // on finit d'écrire avant de partir

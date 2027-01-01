@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { repondreMcp } from './mcp.mjs';
+import { repondreMcp, sansCle } from './mcp.mjs';
 import { creerTransfert } from './transfert.mjs';
 import { creerDoublon } from './doublon.mjs';
 import { creerCommandes } from './commandes.mjs';
@@ -17,6 +17,8 @@ import { creerVeille } from './veille.mjs';
 import { parLaPorte } from './porte.mjs';
 import { creerAtelier } from './atelier.mjs';
 import { creerMigrations } from './migrations.mjs';
+import { creerEquipe, RANG } from './equipe.mjs';
+import { creerOauth } from './oauth.mjs';
 
 const E = process.env;
 const ICI = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +31,8 @@ const conf = {
   nom: E.MILLIONS_NOM || 'Millions',
   adresse: (E.MILLIONS_ADRESSE_PUBLIQUE || '').replace(/\/$/, ''),
   studio: E.MILLIONS_STUDIO || '',
+  console: (E.MILLIONS_ADRESSE_CONSOLE || '').replace(/\/$/, ''),
+  deplus: E.MILLIONS_PROJET === 'oui', // un projet de plus sur le serveur : c'est le premier qui s'occupe des projets
   https: (E.MILLIONS_ADRESSE_PUBLIQUE || '').startsWith('https://'),
   clePublique: E.SUPABASE_PUBLISHABLE_KEY || E.ANON_KEY || '',
   cleSecrete: E.SUPABASE_SECRET_KEY || E.SERVICE_ROLE_KEY || '',
@@ -74,13 +78,15 @@ const egal = (a, b) => {
   return crypto.timingSafeEqual(x, y);
 };
 const DUREE = 12 * 3600;
-const nouvelleSession = () => { const t = `${Date.now() + DUREE * 1000}.${crypto.randomBytes(12).toString('base64url')}`; return `${t}.${signe(t)}`; };
-function sessionValide(req) {
-  const c = /(?:^|;\s*)millions=([^;]+)/.exec(req.headers.cookie || '')?.[1];
-  if (!c) return false;
-  const i = c.lastIndexOf('.');
-  const t = c.slice(0, i);
-  return i > 0 && egal(c.slice(i + 1), signe(t)) && Number(t.split('.')[0]) > Date.now();
+const PATRON_V = signe(`mot de passe ${conf.motDePasse}`).slice(0, 12); // le changer ferme les sessions du propriétaire, et coupe ses accords
+const equipe = creerEquipe({ dossier: conf.sauvegardes, patron: PATRON_V, refuse });
+const nouvelleSession = ({ id, v }) => { const t = `${Date.now() + DUREE * 1000}.${crypto.randomBytes(12).toString('base64url')}.${id}.${id ? v : PATRON_V}`; return `${t}.${signe(t)}`; };
+/** La personne derrière la demande, ou rien. Relu à chaque fois : quelqu'un de retiré ne reste pas jusqu'au soir. */
+async function personne(req) {
+  const c = /(?:^|;\s*)millions=([^;]+)/.exec(req.headers.cookie || '')?.[1]; if (!c) return null;
+  const i = c.lastIndexOf('.'); const t = c.slice(0, i); if (i <= 0 || !egal(c.slice(i + 1), signe(t))) return null;
+  const [fin, , qui, v] = t.split('.'); if (!(Number(fin) > Date.now()) || v === undefined || (!qui && v !== PATRON_V)) return null;
+  return equipe.membre(qui, Number(v));
 }
 const biscuit = (v, age) => `millions=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${conf.https ? '; Secure' : ''}`;
 // Caddy est le seul à joindre la console : la dernière adresse de la liste est celle qu'il a vue.
@@ -92,9 +98,9 @@ function bloc(ip) {
   return (b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a).slice(0, 4).join(':');
 }
 const echecs = new Map();
-function freine(ip) {
+function freine(ip, max = 5) {
   const e = echecs.get(ip);
-  if (e && e.n >= 5 && Date.now() - e.t < 60000) refuse(429, 'Trop d’essais. Réessayez dans une minute.');
+  if (e && e.n >= max && Date.now() - e.t < 60000) refuse(429, 'Trop d’essais. Réessayez dans une minute.');
   if (e && Date.now() - e.t >= 60000) echecs.delete(ip);
 }
 function note(ip) {
@@ -109,7 +115,7 @@ async function corps(req, max = 1e6) {
   for await (const m of req) { n += m.length; if (n > max) refuse(413, 'Demande trop grosse.'); morceaux.push(m); }
   if (!n) return {};
   let d = null; try { d = JSON.parse(Buffer.concat(morceaux)); } catch {}
-  return d && typeof d === 'object' ? d : refuse(400, 'Demande illisible.');
+  if (!d || typeof d !== 'object') refuse(400, 'Demande illisible.'); req.lu = d; return d;
 }
 async function interne(base, chemin, options = {}) {
   let r;
@@ -162,12 +168,29 @@ async function listeSauvegardes() {
   }));
   return l.sort((a, b) => b.date - a.date);
 }
+/** De quand à quand on peut revenir, écrit toutes les dix secondes par le journal continu. */
+async function etatContinu() {
+  const t = await fsp.readFile(path.join(conf.sauvegardes, 'continu', 'etat'), 'utf8').catch(() => null); if (!t) return null;
+  const v = Object.fromEntries(t.trim().split('\n').map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)]; })); const avant = (await fsp.readFile(path.join(conf.sauvegardes, '.base-avant'), 'utf8').catch(() => '')).trim();
+  return { ok: v.etat === 'ok', depuis: Number(v.depuis) * 1000 || null, jusque: Number(v.jusque) * 1000 || null, taille: Number(v.taille) * 1024 || 0, message: v.message || '', avant: avant ? Number(avant) * 1000 : null };
+}
+/** Le second serveur, prêt à prendre la suite : ce qu'il dit de lui-même chaque minute, rapporté par la copie externe. */
+async function etatSecours() {
+  const t = await fsp.readFile(path.join(conf.sauvegardes, '.secours'), 'utf8').catch(() => null); if (!t) return null;
+  const v = Object.fromEntries(t.trim().split('\n').map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)]; })); const vu = Number(v.vu) * 1000 || 0;
+  return { etat: Date.now() - vu > 10 * 60000 ? 'muet' : v.etat, vu, jusque: Number(v.jusque) * 1000 || null, message: (v.message || '').slice(0, 300) };
+}
+async function revenir(quand, secondes = 0) {
+  const c = await etatContinu() || refuse(409, 'Le journal continu ne tourne pas. Sur le serveur : millions journaux continu'); if (['annuler', 'oublier'].includes(quand)) { if (!c.avant) refuse(409, 'Il n’y a pas de base d’avant.'); return atelier.revenir(quand, secondes); }
+  const t = typeof quand === 'number' ? quand : Date.parse(quand); if (!Number.isFinite(t)) refuse(400, 'Date illisible. Écrivez-la comme ceci : 2027-01-31T14:32:00+01:00'); if (!c.depuis || t < c.depuis || t > (c.jusque || 0)) refuse(400, 'Ce moment n’est pas dans le journal.');
+  if (c.avant) refuse(409, 'La base d’avant le dernier retour est encore gardée. Reprenez-la ou effacez-la d’abord.'); return atelier.revenir(Math.floor(t / 1000), secondes);
+}
 async function etatSauvegarde() {
   const lire = (n) => fsp.readFile(path.join(conf.sauvegardes, n), 'utf8').catch(() => null);
   const liste = await listeSauvegardes(); const der = liste[0]?.date.getTime(); const prevue = Number(await lire('.prochaine')) * 1000; const H = 3600e3;
   // Une grosse base se sauvegarde moins souvent : on se fie à l'heure prévue, avec de la marge.
   const limite = prevue > der ? prevue + Math.max(2 * H, (prevue - der) / 2) : der + (conf.heures * 2 + 1) * H;
-  return { liste, enCours: (await lire('.demande')) !== null, erreur: (await lire('.erreur'))?.slice(0, 400) || null, retard: !!der && Date.now() > limite };
+  return { liste, continu: await etatContinu(), secours: await etatSecours(), enCours: (await lire('.demande')) !== null, erreur: (await lire('.erreur'))?.slice(0, 400) || null, retard: !!der && Date.now() > limite };
 }
 async function etat() {
   const services = await Promise.all(SERVICES.map(async ([cle, nom, cible]) => {
@@ -192,7 +215,7 @@ async function etat() {
   else if (!s.liste[0]) alertes.push('Aucune sauvegarde pour l’instant');
   else if (s.retard) alertes.push('Les sauvegardes ont pris du retard');
   const guichet = E.MILLIONS_GUICHET_URL ? await fetch(`${E.MILLIONS_GUICHET_URL}/sante`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => ({ panne: true })) : null;
-  return { services, guichet, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, sauvegardeEnRetard: s.retard, cout: conf.cout, budget: conf.budget };
+  return { services, guichet, alertes, memoire: mem, disque, processeur: { part: cpuPart, coeurs: os.cpus().length }, base, comptes, sauvegarde: s.liste[0] || null, sauvegardeEnRetard: s.retard, continu: s.continu, secours: s.secours, cout: conf.cout, budget: conf.budget };
 }
 
 /* ---------- tables ---------- */
@@ -289,15 +312,18 @@ const parFlot = (c, demande, max, attente = 45000) => new Promise((ok, non) => {
   q.on('end', (r) => { clearTimeout(garde); const f = Array.isArray(r) ? r.at(-1) : r; ok({ fields: f.fields, command: f.command, rowCount: f.rowCount, rows: f === de ? rows : [], vues: f === de ? vues : 0 }); });
   c.query(q);
 });
-async function requete({ sql, ecriture }) {
+async function requete({ sql, ecriture }, lecteur) {
   if (!sql?.trim()) refuse(400, 'La requête est vide.');
-  const c = new pg.Client({ ...connexion, statement_timeout: 30000, connectionTimeoutMillis: 4000 });
+  if (lecteur && ecriture) refuse(403, 'Votre accès est en lecture seule.'); if (lecteur && !conf.mcp) refuse(409, 'La lecture à part est coupée : MILLIONS_MCP_JETON est vide.');
+  // Quelqu'un qui ne fait que regarder passe par un utilisateur de la base qui ne sait rien faire d'autre.
+  const c = new pg.Client({ ...connexion, ...(lecteur && { user: 'millions_lecture', password: conf.mcp }), statement_timeout: 30000, connectionTimeoutMillis: 4000 });
   c.on('error', () => {});
   await c.connect();
   const debut = performance.now();
   try {
-    if (!ecriture) await c.query('set session characteristics as transaction read only');
-    const r = await parFlot(c, { text: sql }, 500);
+    // Dans une transaction ouverte ici, un bloc de code ne peut ni la fermer ni repasser en écriture.
+    if (lecteur) await c.query('begin read only'); else if (!ecriture) await c.query('set session characteristics as transaction read only');
+    const r = await parFlot(c, { text: sql, ...(lecteur && { queryMode: 'extended' }) }, 500);
     const aff = (v) => (v === null ? null : v instanceof Date ? v.toISOString() : Buffer.isBuffer(v) ? `\\x${v.toString('hex')}` : typeof v === 'object' ? JSON.stringify(v) : String(v)).slice?.(0, 5000) ?? null;
     return { colonnes: r.fields.map((f) => f.name), lignes: r.rows.map((l) => l.map((v) => (v === null ? null : aff(v)))), total: r.vues, touchees: r.rowCount, commande: r.command, ms: Math.round(performance.now() - debut) };
   } finally { c.end().catch(() => {}); }
@@ -406,11 +432,55 @@ async function mcp(req, res) {
   if (!conf.mcp) refuse(404, 'L’accès MCP est coupé.');
   const o = req.headers.origin; if (o && (!URL.canParse(o) || new URL(o).host !== req.headers.host)) refuse(403, 'Demande refusée.');
   const ip = `mcp ${bloc(adresseDe(req))}`; // le bon jeton passe toujours : 64 caractères au hasard ne se devinent pas
-  if (!egal(req.headers.authorization || '', `Bearer ${conf.mcp}`)) { freine(ip); note(ip); refuse(401, 'Jeton MCP incorrect.'); }
+  const donne = /^Bearer (.+)$/i.exec(req.headers.authorization || '')?.[1] || ''; const moi = egal(donne, conf.mcp) ? { nom: 'Claude', role: 'proprietaire', tout: conf.mcpEcrit } : await oauth.porteur(donne);
+  // Sans accès, on dit où en demander un : claude.ai ouvre alors la page d'accord.
+  if (!moi) { if (conf.console) res.setHeader('www-authenticate', `Bearer resource_metadata="${conf.console}/.well-known/oauth-protected-resource/mcp"`); if (donne) { freine(ip); note(ip); } refuse(401, 'Jeton MCP incorrect.'); }
   echecs.delete(ip);
   if (req.method !== 'POST') { res.setHeader('allow', 'POST'); refuse(405, 'Utilisez POST.'); }
-  await repondreMcp(req, res, await corps(req), { etat, bilan: veille.bilan, plan, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, doublon, commandes, atelier, migrations, types, brancher, modeles, poserModele, creerSeau, ecriture: conf.mcpEcrit });
+  await repondreMcp(req, res, await corps(req), { etat, bilan: veille.bilan, plan, tables, decrire, requete: requeteUnique, sauvegarder: demanderSauvegarde, transfert: transfert.etat, doublon, commandes, atelier, migrations, types, brancher, modeles, poserModele, creerSeau, ecriture: moi.tout, atelierOuvert: RANG[moi.role] >= RANG.administrateur, agit: RANG[moi.role] >= RANG.editeur && (!moi.par || moi.tout), noter: (quoi) => equipe.noter(moi.par ? `${moi.par}, pour ${moi.nom}` : moi.nom, quoi), retour: async () => { const c = await etatContinu(); return c ? { possible_depuis: c.depuis && new Date(c.depuis).toISOString(), possible_jusque: c.jusque && new Date(c.jusque).toISOString(), marche: c.ok, ...(c.message && { message: c.message }), ...(c.avant && { base_gardee_du: new Date(c.avant).toISOString() }) } : { marche: false }; }, revenir: (q) => revenir(q, 50), projets: conf.deplus ? null : projets });
 }
+
+/* ---------- accord donné à claude.ai ou à une autre application ---------- */
+const oauth = creerOauth({ adresse: conf.console, secret: conf.secret, equipe, refuse });
+/** Les adresses fixées par la norme OAuth. Rend vrai si la demande était pour elles. */
+async function routesOauth(req, res, url) {
+  const rend = (code, d) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization, mcp-protocol-version' }); res.end(d ? JSON.stringify(d) : undefined); return true; };
+  const p = url.pathname; if (!p.startsWith('/.well-known/') && !p.startsWith('/oauth/')) return false; if (!conf.mcp || !conf.console) return rend(404, { error: 'not_found' }); if (req.method === 'OPTIONS') return rend(204);
+  if (req.method === 'GET' && ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'].includes(p)) return rend(200, oauth.fiche);
+  if (req.method === 'GET' && p === '/.well-known/oauth-authorization-server') return rend(200, oauth.serveur);
+  if (req.method !== 'POST') return rend(404, { error: 'not_found' });
+  const lire = async () => { const m = []; let n = 0; for await (const x of req) { n += x.length; if (n > 20000) refuse(413, 'Demande trop grosse.'); m.push(x); } const t = Buffer.concat(m).toString(); if (!/json/.test(req.headers['content-type'] || '')) return Object.fromEntries(new URLSearchParams(t)); try { return JSON.parse(t) || {}; } catch { return {}; } };
+  try {
+    if (p === '/oauth/application') return rend(201, oauth.inscrire(await lire()));
+    if (p === '/oauth/jeton') return rend(200, await oauth.jeton(await lire()));
+    if (p === '/oauth/retirer') { await oauth.revoquer((await lire()).token); return rend(200, {}); }
+  } catch (e) { if (e.oauth) return rend(e.code, { error: e.oauth, error_description: e.message }); throw e; }
+  return rend(404, { error: 'not_found' });
+}
+
+/* ---------- projets de ce serveur ---------- */
+const projets = {
+  async liste() {
+    const { texte } = await atelier.projets(); const jusqua = (x) => x.replace(/\/$/, '');
+    return texte.split('\n').filter(Boolean).map((l) => { const [nom, adresse, mo, services, copie, libre] = l.split('\t'); return { nom, console: jusqua(adresse), memoire: Number(mo) * 1048576, services: Number(services), copieDe: copie || null, ...(libre && { libre: Number(libre) * 1048576 }) }; });
+  },
+  creer: ({ nom, copieDe, avecDonnees, domaine } = {}, secondes) => atelier.projet(secondes, 'creer', nomProjet(nom), copieDe ? nomProjet(copieDe) : '', avecDonnees === true ? '1' : '', /^[a-z0-9.-]{0,200}$/.test(domaine || '') ? domaine || '' : refuse(400, 'Nom de domaine invalide.')),
+  changements: async (nom) => { const r = await atelier.projet(60, 'changements', nomProjet(nom)); return { changements: r.texte.split('\n').filter((l) => /^\d{4,} /.test(l)).map((l) => { const i = l.indexOf(' '); return { version: l.slice(0, i), nom: l.slice(i + 1) }; }) }; },
+  publier: (nom, secondes) => atelier.projet(secondes, 'publier', nomProjet(nom)),
+  retirer: (nom) => atelier.projet(0, 'retirer', nomProjet(nom)),
+};
+const nomProjet = (n) => (/^[a-z][a-z0-9-]{1,20}$/.test(n || '') ? n : refuse(400, 'Le nom d’un projet est court, en minuscules, sans espace : boutique'));
+
+/* ---------- connexion d'entreprise (SAML) ---------- */
+const sso = {
+  async liste() { const d = await interne(conf.auth, '/admin/sso/providers').then((r) => r.d, (e) => { if (e.code === 404) return null; throw e; }); return { ouvert: !!d, fiche: `${conf.adresse}/auth/v1/sso/saml/metadata`, retour: `${conf.adresse}/auth/v1/sso/saml/acs`, entreprises: (d?.items || []).map((x) => ({ id: x.id, domaines: (x.domains || []).map((y) => y.domain), identite: x.saml?.entity_id ?? '', cree: x.created_at })) }; },
+  async ajouter({ domaines, fiche } = {}) {
+    const l = String(domaines || '').toLowerCase().split(/[\s,]+/).filter(Boolean); if (!l.length || l.length > 20 || !l.every((x) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(x))) refuse(400, 'Il faut le domaine des adresses de l’entreprise : exemple.fr');
+    const f = String(fiche || '').trim(); const u = /^https:\/\/\S+$/.test(f); if (!u && !f.startsWith('<')) refuse(400, 'Il faut l’adresse https de la fiche donnée par l’entreprise, ou son contenu XML.');
+    await interne(conf.auth, '/admin/sso/providers', { method: 'POST', body: JSON.stringify({ type: 'saml', domains: l, ...(u ? { metadata_url: f } : { metadata_xml: f }), attribute_mapping: { keys: { email: { names: ['email', 'mail', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress', 'urn:oid:0.9.2342.19200300.100.1.3'] }, full_name: { names: ['name', 'displayName', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'] } } } }) }); return { ok: true };
+  },
+  async retirer(id) { await interne(conf.auth, `/admin/sso/providers/${uuid(id)}`, { method: 'DELETE' }); return { ok: true }; },
+};
 
 /* ---------- comptes et fichiers ---------- */
 const uuid = (v) => (/^[0-9a-f-]{36}$/i.test(v) ? v : refuse(400, 'Compte inconnu.'));
@@ -430,6 +500,34 @@ function chemin(v) {
   return p.map(encodeURIComponent).join('/');
 }
 
+/* ---------- qui peut quoi, et qui a fait quoi ---------- */
+// Ce qui n'est pas écrit ici demande d'être administrateur.
+const DROITS = new Map([
+  ...['POST sortie', 'GET moi', 'POST moi', 'GET etat', 'GET activite', 'GET carte', 'GET structure', 'GET modeles', 'GET tables', 'POST requete', 'GET comptes', 'GET fichiers', 'GET sauvegardes', 'GET transfert', 'GET doublon', 'GET commandes', 'GET fonctions', 'GET migrations', 'GET branchement', 'GET accord', 'POST accord', 'DELETE accord'].map((x) => [x, RANG.lecteur]),
+  ...['POST modeles', 'POST tables', 'PATCH tables', 'DELETE tables', 'POST acces', 'POST comptes', 'PATCH comptes', 'DELETE comptes', 'POST fichiers', 'DELETE fichiers', 'POST sauvegardes', 'DELETE commandes'].map((x) => [x, RANG.editeur]),
+  ...['POST equipe', 'PATCH equipe', 'DELETE equipe'].map((x) => [x, RANG.proprietaire]),
+]);
+/** Télécharger une sauvegarde, c'est partir avec toute la base. Lancer une commande, c'est lire ; en ajouter une, non. */
+const droit = (r, p) => (r === 'GET sauvegardes' && p[1] ? RANG.administrateur : r === 'POST commandes' ? (p[1] ? RANG.lecteur : RANG.editeur) : DROITS.get(r) ?? RANG.administrateur);
+const MOT = { lecteur: 'Votre accès permet de regarder, pas de changer.', editeur: 'Cette action est réservée aux administrateurs.', administrateur: 'Cette action est réservée au propriétaire.' };
+const EN = { lecteur: 'lecture', editeur: 'édition', administrateur: 'administration' };
+function geste(r, p, d = {}, q, fait) {
+  const ou = [p[1], p[2]].filter(Boolean).join('.');
+  switch (r) {
+    case 'POST requete': return d.ecriture ? `a lancé du SQL : ${sansCle(String(d.sql))}` : null;
+    case 'POST tables': return `a ajouté une ligne dans ${ou}`; case 'PATCH tables': return `a modifié une ligne de ${ou}`; case 'DELETE tables': return `a supprimé une ligne de ${ou}`;
+    case 'POST acces': return `a ${d.ouvrir === true ? 'ouvert' : 'fermé'} ${ou} à l’API`; case 'POST modeles': return `a posé le modèle ${p[1]}`;
+    case 'POST comptes': return p[2] === 'lien' ? `a envoyé un lien à ${d.courriel}` : `a créé le compte ${d.courriel}`; case 'PATCH comptes': return `a ${d.bloque ? 'bloqué' : 'débloqué'} le compte ${p[1]}`; case 'DELETE comptes': return `a supprimé le compte ${p[1]}`;
+    case 'POST fichiers': return p[1] ? `a envoyé ${q.get('chemin')} dans ${p[1]}` : `a créé l’espace ${d.nom}`; case 'DELETE fichiers': return `a supprimé ${q.get('chemin')} de ${p[1]}`;
+    case 'GET sauvegardes': return p[1] ? `a téléchargé la sauvegarde ${p[1]}` : null; case 'POST sauvegardes': return 'a lancé une sauvegarde'; case 'POST retour': return d.quand === 'annuler' ? 'a repris la base d’avant le retour' : d.quand === 'oublier' ? 'a effacé la base d’avant le retour' : `a ramené la base au ${new Date(d.quand).toISOString()}`;
+    case 'POST transfert': return 'a lancé un transfert depuis Supabase'; case 'POST doublon': return p[1] ? null : 'a commencé le doublon'; case 'DELETE doublon': return 'a arrêté le doublon'; case 'POST commandes': return p[1] ? null : `a ajouté la commande ${d.nom}`; case 'DELETE commandes': return `a retiré la commande ${p[1]}`;
+    case 'POST reglages': return `a changé des réglages : ${Object.keys(d).join(', ')}`; case 'POST cles': return `a posé la clé ${d.nom}`; case 'DELETE cles': return `a retiré la clé ${p[1]}`; case 'POST redemarrer': return `a redémarré ${p[1]}`; case 'DELETE fonctions': return `a retiré la fonction ${p[1]}`;
+    case 'POST branchement': return p[1] === 'mcp' ? 'a affiché le jeton de Claude' : 'a affiché la clé secrète'; case 'POST equipe': return `a invité ${d.nom}, en ${EN[d.role]}`; case 'PATCH equipe': return `a passé ${fait.nom} en ${EN[d.role]}`; case 'DELETE equipe': return `a retiré ${fait.nom} de l’équipe`;
+    case 'POST accord': return p[1] === 'reponse' && d.oui ? `a branché une application${d.tout ? ', qui peut tout faire' : ', en lecture'}` : null; case 'DELETE accord': return 'a débranché une application'; case 'POST projets': return { creer: `a créé le projet ${d.nom}${d.copieDe ? `, copie de ${d.copieDe}` : ''}`, publier: `a publié les changements de ${d.nom}`, retirer: `a retiré le projet ${d.nom}` }[p[1]] ?? null;
+    case 'POST entreprises': return `a branché l’entreprise ${d.domaines}`; case 'DELETE entreprises': return 'a débranché une entreprise'; default: return null;
+  }
+}
+
 /* ---------- routes ---------- */
 const J = JSON.stringify;
 async function api(req, res, url) {
@@ -440,13 +538,39 @@ async function api(req, res, url) {
     if (req.headers['x-millions'] !== '1') refuse(403, 'Demande refusée.');
     const o = req.headers.origin; if (o && new URL(o).host !== req.headers.host) refuse(403, 'Demande refusée.');
   }
-  if (r === 'POST entree') {
-    const donne = (await corps(req, 2000)).motDePasse ?? ''; const ip = bloc(adresseDe(req)); freine(ip); // rien d'attendu entre le frein et la réponse : mille essais d'un coup ne passent pas
-    if (!egal(donne, conf.motDePasse)) { note(ip); refuse(401, 'Mot de passe incorrect.'); }
-    echecs.delete(ip); res.setHeader('set-cookie', biscuit(nouvelleSession(), DUREE)); return { ok: true };
+  if (r === 'GET entree') return { equipe: await equipe.existe() };
+  if (r === 'POST entree' || r === 'POST invitation') {
+    const d = await corps(req, 2000); const ip = bloc(adresseDe(req)); const nom = String(d.nom || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 60);
+    // Un compteur par compte visé : réussir à entrer chez soi n'efface pas les essais faits chez un autre. Et un pour tous les comptes ensemble.
+    const vise = `${ip} ${r === 'POST invitation' ? 'lien' : nom ? `nom ${nom}` : 'serveur'}`; freine(vise); freine(ip, 20); note(vise); note(ip); // compté avant de vérifier : mille essais d'un coup ne passent pas
+    let moi;
+    if (r === 'POST invitation') { if (!d.motDePasse) { const vu = await equipe.voir(d.jeton); echecs.delete(vise); const e = echecs.get(ip); if (e) e.n--; return vu; } moi = await equipe.accepter(d); }
+    else if (nom) moi = await equipe.entrer(d.nom, d.motDePasse ?? ''); else if (egal(d.motDePasse ?? '', conf.motDePasse)) moi = { id: '' };
+    if (!moi) refuse(401, d.nom ? 'Nom ou mot de passe incorrect.' : 'Mot de passe incorrect.');
+    echecs.delete(vise); const e = echecs.get(ip); if (e) e.n--; res.setHeader('set-cookie', biscuit(nouvelleSession(moi), DUREE)); return { ok: true };
   }
-  if (!sessionValide(req)) refuse(401, 'Session terminée.');
+  const moi = await personne(req) || refuse(401, 'Session terminée.'); if (RANG[moi.role] < droit(r, p)) refuse(403, MOT[moi.role]); req.moi = moi;
+  const d = await traite(req, res, { m, q, p, r, moi }); const g = geste(r, p, req.lu, q, d); if (g) equipe.noter(moi.nom, g);
+  // Un code ou un réglage par défaut peut porter une clé écrite en clair : qui ne fait que regarder ne la voit pas.
+  return d !== undefined && moi.role === 'lecteur' && p[0] !== 'branchement' ? JSON.parse(sansCle(J(d))) : d;
+}
+async function traite(req, res, { m, q, p, r, moi }) {
   switch (r) {
+    case 'GET moi': return { ...moi, rang: RANG[moi.role], projets: !conf.deplus };
+    case 'POST moi': { const x = await equipe.changerMotDePasse(moi.id, await corps(req, 2000)); res.setHeader('set-cookie', biscuit(nouvelleSession(x), DUREE)); return { ok: true }; }
+    case 'GET equipe': return equipe.liste();
+    case 'POST equipe': { const x = await equipe.inviter(await corps(req, 2000)); return { nom: x.nom, lien: `${conf.console || `${conf.https ? 'https' : 'http'}://${req.headers.host}`}/invitation#${x.jeton}` }; }
+    case 'PATCH equipe': return equipe.changerRole(p[1], (await corps(req, 2000)).role);
+    case 'DELETE equipe': return equipe.retirer(p[1]);
+    case 'GET accord': return p[1] ? oauth.presenter(Object.fromEntries(q), moi) : { applications: await oauth.liste(moi) };
+    case 'POST accord': { const d = await corps(req, 10000); return oauth.accorder(d.demande || {}, moi, d); }
+    case 'DELETE accord': return await oauth.retirerAccord(p[1], moi) ? { ok: true } : refuse(404, 'Cette application n’est plus branchée.');
+    case 'POST retour': return revenir((await corps(req, 2000)).quand);
+    case 'GET projets': if (conf.deplus) refuse(409, 'Les projets se gèrent depuis la console du premier.'); return p[1] ? projets.changements(p[1]) : projets.liste();
+    case 'POST projets': { if (conf.deplus) refuse(409, 'Les projets se gèrent depuis la console du premier.'); const d = await corps(req, 2000); return p[1] === 'creer' ? projets.creer(d) : p[1] === 'publier' ? projets.publier(d.nom) : p[1] === 'retirer' ? projets.retirer(d.nom) : refuse(404, 'Page inconnue.'); }
+    case 'GET entreprises': return sso.liste();
+    case 'POST entreprises': return sso.ajouter(await corps(req, 300000));
+    case 'DELETE entreprises': return sso.retirer(p[1]);
     case 'POST sortie': res.setHeader('set-cookie', biscuit('', 0)); return { ok: true };
     case 'GET etat': return { ...await etat(), veille: veille.resume() };
     case 'GET activite': return activite.lire();
@@ -457,7 +581,7 @@ async function api(req, res, url) {
     case 'GET tables': return p[1] ? lignes(p[1], p[2], q) : tables();
     case 'POST tables': case 'PATCH tables': case 'DELETE tables': return ecrireLigne(m, p[1], p[2], await corps(req));
     case 'POST acces': return acces(p[1], p[2], (await corps(req)).ouvrir === true);
-    case 'POST requete': return requete(await corps(req));
+    case 'POST requete': return requete(await corps(req), moi.role === 'lecteur');
     case 'GET comptes': return listeComptes(q);
     case 'POST comptes': {
       const d = await corps(req);
@@ -506,7 +630,7 @@ async function api(req, res, url) {
     case 'GET fonctions': return p[1] ? atelier.lireFonction(p[1]) : atelier.listeFonctions();
     case 'DELETE fonctions': return atelier.retirerFonction(p[1]);
     case 'GET migrations': return migrations.liste();
-    case 'GET branchement': return { adresse: conf.adresse, studio: conf.studio, clePublique: conf.clePublique, mcp: !!conf.mcp, mcpEcrit: conf.mcpEcrit };
+    case 'GET branchement': return { adresse: conf.adresse, console: conf.console, studio: conf.studio, clePublique: conf.clePublique, mcp: !!conf.mcp, mcpEcrit: conf.mcpEcrit };
     case 'POST branchement': return p[1] === 'mcp' ? { jeton: conf.mcp } : { cleSecrete: conf.cleSecrete };
     default: return refuse(404, 'Page inconnue.');
   }
@@ -529,6 +653,7 @@ const serveur = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/sante') { res.end('ok'); return; }
     if (url.pathname === '/mcp') { await mcp(req, res); return; }
+    if (await routesOauth(req, res, url)) return;
     if (!url.pathname.startsWith('/api/')) { await fichierStatique(url, res); return; }
     const d = await api(req, res, url);
     if (d !== undefined) { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(J(d)); }

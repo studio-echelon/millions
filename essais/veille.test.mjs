@@ -23,6 +23,12 @@ test('sauvegarde ratée ou en retard', async () => {
   fs.writeFileSync(path.join(b.sauv, '.erreur'), 'No space left on device'); await attend(() => recues.join().includes('URGENT : La dernière sauvegarde a échoué'), 'échec'); fs.rmSync(path.join(b.sauv, '.erreur'));
   const v = new Date(Date.now() - 5 * 3600e3); fs.utimesSync(path.join(b.sauv, 'base-20261231-030000.dump'), v, v); assert.ok((await mcp('bilan')).problemes.some((x) => x.titre === 'Les sauvegardes ont pris du retard')); fs.writeFileSync(path.join(b.sauv, 'base-20261231-040000.dump'), 'x');
 });
+test('serveur de secours : prêt ne dérange personne, muet ou en panne oui', async () => {
+  const f = path.join(b.sauv, '.secours'); const pose = (etat, age, message = '') => { const t = Math.floor(Date.now() / 1000) - age; fs.writeFileSync(f, `role=attente\netat=${etat}\nvu=${t}\njusque=${t - 3}\nversion=0.4.0\nmessage=${message}\n`); }; const titre = async () => (await mcp('bilan')).problemes.find((x) => x.cle === 'secours')?.titre;
+  pose('ok', 5); await dort(0.6); assert.equal(await titre(), undefined); assert.equal((await ap('GET', 'sauvegardes')).d.secours.etat, 'ok');
+  pose('ok', 1200); await attend(async () => (await titre()) === 'Le serveur de secours ne répond plus', 'silence'); pose('erreur', 5, 'la base ne s’allume pas'); await attend(async () => (await titre()) === 'Le serveur de secours demande un geste', 'panne');
+  fs.rmSync(f); await attend(async () => !(await titre()), 'retour au calme');
+});
 test('failles d’accès repérées', async () => {
   await c.query(`grant usage on schema public to anon, authenticated; create table fuite(id int primary key, secret text); grant select on fuite to anon;
     create table ouverte(id int primary key); alter table ouverte enable row level security; grant insert on ouverte to anon; create policy tout on ouverte for insert to anon with check (true);

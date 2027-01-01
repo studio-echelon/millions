@@ -2,6 +2,9 @@
 R=${MILLIONS_RACINE:-/opt/millions}
 stop() { echo "Erreur : $*" >&2; exit 1; }
 cd "$R/supabase" 2>/dev/null || stop "Millions n'est pas installé dans $R"
+# Un projet de plus sur le même serveur vit dans projets/NOM, rangé comme le premier : « millions -p NOM … ».
+# shellcheck disable=SC2034
+case "$R" in */projets/*) SUITE=-${R##*/} COMMANDE="millions -p ${R##*/}" ;; *) SUITE='' COMMANDE=millions ;; esac
 valeur() { sed -n "s/^$1=//p" .env | head -n 1 | tr -d "\r\"'"; }
 regler() { # regler NOM valeur : remplace la ligne du .env, ou l'ajoute
 	# Tout ou rien : ce fichier porte toutes les clés, un disque plein ou une coupure ne doit pas l'abîmer.

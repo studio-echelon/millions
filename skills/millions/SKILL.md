@@ -92,9 +92,11 @@ Elle donne aussi les accès à Studio, le tableau de bord de Supabase, sur `http
 Dis aussi ce qui reste. Dans la console, page **Réglages**, la personne met elle-même :
 - les courriels, sinon ni confirmation d'inscription ni mot de passe oublié ;
 - les alertes (webhook Discord, Slack ou ntfy) ;
-- la connexion avec Google, GitHub et les autres, si ses sites s'en servent.
+- la connexion avec Google, GitHub et les autres, par SMS ou par le compte d'une entreprise, si ses sites s'en servent.
 
-Et sur le serveur, la copie des sauvegardes ailleurs : `millions copie utilisateur@serveur 23`. Sans elle, perdre le serveur, c'est tout perdre.
+Et sur le serveur, la copie ailleurs : `millions copie utilisateur@serveur 23`. Sans elle, perdre le serveur, c'est tout perdre. Si l'arrêt du site coûte cher, propose plutôt un second serveur, prêt à prendre la suite (plus bas).
+
+Pour claude.ai sur le web ou le téléphone : Paramètres, Connecteurs, connecteur personnalisé, adresse `https://console.DOMAINE/mcp`. La personne dit oui elle-même dans sa console.
 
 ## Relier un site
 
@@ -129,7 +131,21 @@ Bascule d'un site, quand le bilan est bon : change l'adresse et la clé publique
 
 Contrôle comme à l'étape 4.
 
-## Serveur perdu
+## Essayer un changement avant de le faire
+
+Pour un changement risqué, fais-le d'abord dans une copie d'essai : `creer_projet` avec `copie_de`, tes migrations là-bas, puis `changements_de_la_copie` et, avec l'accord de la personne, `publier_la_copie`. Il faut 2,5 Go de mémoire libre. Sans MCP : `millions projet creer NOM --copie-de principal`, puis `millions projet publier NOM`.
+
+## Revenir en arrière
+
+Une table effacée, des données abîmées : trouve l'heure d'avant la bêtise, dis ce qui a été écrit depuis et sera mis de côté, attends l'accord, puis `revenir_a_la_minute`, ou `millions revenir '2027-01-31 14:31'`. Fais vérifier les sites, puis la personne choisit : reprendre la base d'avant, ou l'effacer.
+
+## Un second serveur, prêt à prendre la suite
+
+Il faut un second serveur Ubuntu ou Debian neuf, et que le premier y entre en SSH. Sur le premier, `sudo millions secours root@SECOND` dit quoi taper la première fois, puis installe tout là-bas. Contrôle avec `sudo millions` sur les deux. Conseille de régler la durée de vie (TTL) des noms de domaine à 5 minutes.
+
+Premier serveur perdu : vérifie qu'il ne répond vraiment plus, préviens que les dernières secondes peuvent manquer, attends l'accord, puis sur le second `sudo millions secours prendre --oui`. Fais ensuite mener les noms de domaine à son adresse. Ne rallume jamais l'ancien pour servir.
+
+## Serveur perdu, sans second
 
 Sur un serveur neuf, ramène le dossier `millions/` de la copie externe, envoie le code comme à l'étape 3, puis lance `installer.sh --reprendre DOSSIER`. Réglages, clés, base, fichiers et sites reviennent. Fais ensuite mener les noms de domaine à la nouvelle adresse.
 

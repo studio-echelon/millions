@@ -53,7 +53,7 @@ sauver() {
 	rm -f /sauvegardes/.demande
 }
 # Ce que Claude a le droit de lire. Refait souvent : une table créée par un autre utilisateur n'est pas ouverte d'avance.
-acces() { psql -q -v ON_ERROR_STOP=1 -v jeton="${JETON:-}" -f /lecture.sql >/dev/null || echo "Accès MCP non préparé" >&2; }
+acces() { JETON=${JETON:-} psql -q -v ON_ERROR_STOP=1 -f /lecture.sql >/dev/null || echo "Accès MCP non préparé" >&2; }
 if [ "${1:-}" = une ]; then
 	sauver
 	[ ! -f .erreur ]

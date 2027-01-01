@@ -32,7 +32,8 @@ regler_tout() {
 		i=$((i + 2))
 	done
 	[ -n "$noms" ] || { repondre erreur "rien à régler"; return; }
-	cp -p .env .env.avant-reglage
+	# Ce fichier porte toutes les clés : sur un disque plein, une copie coupée prendrait sa place.
+	if ! cp -p .env .env.avant-reglage || ! cmp -s .env .env.avant-reglage; then rm -f .env.avant-reglage; repondre erreur "pas assez de place sur le disque. Rien n'a changé."; return; fi
 	i=2
 	while [ "$i" -le "$n" ]; do
 		(regler "$(ligne $i)" "$(garni "$(ligne $((i + 1)))")") || { mv .env.avant-reglage .env; repondre erreur "réglage non écrit, rien n'a changé. Disque plein ?"; return; }
@@ -51,18 +52,68 @@ regler_tout() {
 secret() { # une clé pour les fonctions : elle n'est lisible que par elles et par root
 	nom=$(ligne 2)
 	printf '%s\n' "$nom" | grep -Eqx '[A-Z][A-Z0-9_]{1,60}' && ! printf '%s\n' "$nom" | grep -Eq '^(SUPABASE_|JWT_|VERIFY_JWT$|PATH$|HOME$|DENO_|LD_)' || { repondre erreur "ce nom n'est pas possible : en majuscules, et pas un nom déjà pris par Supabase"; return; }
-	(umask 077 && touch "$SECRETS" && grep -v "^$nom=" "$SECRETS" >"$SECRETS.neuf" || true)
+	r=0
+	(umask 077 && touch "$SECRETS" && { grep -v "^$nom=" "$SECRETS" >"$SECRETS.neuf" || [ $? = 1 ]; }) || r=1 # 1 : aucune autre clé
 	if [ "$1" = poser ]; then
 		val=$(ligne 3)
 		[ -n "$val" ] && ! printf '%s' "$val" | grep -q "['\\\\]" || { rm -f "$SECRETS.neuf"; repondre erreur "valeur vide, ou avec une apostrophe ou une barre oblique inversée"; return; }
-		printf "%s='%s'\n" "$nom" "$val" >>"$SECRETS.neuf"
+		printf "%s='%s'\n" "$nom" "$val" >>"$SECRETS.neuf" && printf '%s\n' "$val" | grep -qxF -- "$(sed -n "s/^$nom='\(.*\)'\$/\1/p" "$SECRETS.neuf")" || r=1
 	fi
+	[ $r = 0 ] && [ "$(grep -vc "^$nom=" "$SECRETS.neuf")" = "$(grep -vc "^$nom=" "$SECRETS")" ] || { rm -f "$SECRETS.neuf"; repondre erreur "pas assez de place sur le disque. Rien n'a changé."; return; }
 	mv "$SECRETS.neuf" "$SECRETS"
 	if appliquer; then repondre ok "en place"; else repondre erreur "les fonctions ne redémarrent pas : millions journaux functions"; fi
 }
 
+derniere() { printf '%s\n' "$1" | grep -v '^ *$' | tail -n "${2:-1}" | sed 's/^Erreur : //'; }
+revenir() { # la base redevient celle d'un autre moment : outils/revenir.sh contrôle tout, garde l'autre, et recule si ça rate
+	t=$(ligne 2)
+	case "$t" in
+		annuler | oublier) ;;
+		'' | *[!0-9]*) repondre erreur "moment illisible"; return ;;
+		*) t=@$t ;;
+	esac
+	repondre encours "la base se prépare"
+	if sortie=$(sh "$R/code/outils/revenir.sh" "$t" --oui 2>&1); then repondre ok "$(derniere "$sortie" 2 | head -n 1)"; else repondre erreur "$(derniere "$sortie")"; fi
+}
+projet() { # une installation entière peut prendre quelques minutes : elle se fait à part, pour ne pas bloquer les autres demandes
+	[ -z "$SUITE" ] || { repondre erreur "les projets se gèrent depuis la console du premier"; return; }
+	action=$(ligne 2) nom=$(ligne 3) de=$(ligne 4) avec=$(ligne 5) domaine=$(ligne 6)
+	printf '%s\n' "$nom" | grep -Eqx '[a-z][a-z0-9-]{1,20}' && { [ -z "$de" ] || printf '%s\n' "$de" | grep -Eqx '[a-z][a-z0-9-]{1,20}'; } || { repondre erreur "nom de projet refusé"; return; }
+	case "$action" in
+		creer)
+			set -- creer "$nom"
+			[ -z "$de" ] || set -- "$@" --copie-de "$de"
+			[ "$avec" != 1 ] || set -- "$@" --avec-donnees
+			if [ -n "$domaine" ]; then
+				printf '%s\n' "$domaine" | grep -Eqx '[a-z0-9]([a-z0-9.-]{0,198}[a-z0-9])?' || { repondre erreur "nom de domaine refusé"; return; }
+				set -- "$@" --domaine "$domaine"
+			fi
+			;;
+		changements) set -- changements "$nom" ;;
+		publier | retirer) set -- "$action" "$nom" --oui ;;
+		*) repondre erreur "demande inconnue"; return ;;
+	esac
+	repondre encours "en route"
+	if [ "$action" != changements ] && command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+		systemd-run --quiet --collect --unit="millions-projet-$nom" sh "$0" --projet "$ID" "$@" || repondre erreur "une demande pour ce projet est déjà en route"
+	else
+		faire_projet "$@"
+	fi
+}
+faire_projet() {
+	if sortie=$(sh "$R/code/outils/projets.sh" "$@" 2>&1); then
+		if [ "$1" = changements ]; then repondre ok "$sortie"; else repondre ok "$(derniere "$sortie" | sed 's/ Son mot de passe .*//')"; fi
+	else
+		printf '%s\n' "$sortie" >"$R/journaux/projets.log"
+		repondre erreur "$(derniere "$sortie")"
+	fi
+}
+
 traiter() {
 	case "$(ligne 1)" in
+		revenir) revenir ;;
+		projets) if [ -z "$SUITE" ]; then repondre ok "$(sh "$R/code/outils/projets.sh" --tableau)"; else repondre erreur "les projets se gèrent depuis la console du premier"; fi ;;
+		projet) projet ;;
 		journaux)
 			s=$(ligne 2)
 			service "$s" || { repondre erreur "service inconnu"; return; }
@@ -91,6 +142,15 @@ traiter() {
 		*) repondre erreur "demande inconnue" ;;
 	esac
 }
+
+# Courant coupé au milieu d'un retour en arrière : on le finit avant de répondre.
+[ ! -f "$R/journaux/.echange" ] || sh "$R/code/outils/revenir.sh" finir || true
+if [ "${1:-}" = --projet ]; then
+	ID=$2
+	shift 2
+	faire_projet "$@"
+	exit 0
+fi
 
 find "$R/reponses" -name '*.reponse' -mmin +30 -delete 2>/dev/null || true
 for f in "$R"/demandes/*.demande; do

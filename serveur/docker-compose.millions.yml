@@ -14,13 +14,21 @@ services:
   # Studio s'allume avec COMPOSE_PROFILES=studio dans le .env (fait par l'installateur, sauf --sans-studio).
   # Studio et meta obéissent sans mot de passe à qui les joint de l'intérieur, et imgproxy montre tout fichier.
   # Ils vivent donc à part : une fonction qui va chercher une adresse donnée par un visiteur ne les atteint pas.
+  # La base non plus : du SQL peut appeler une adresse, et Studio montre les clés. Elle ne partage un réseau qu'avec meta,
+  # et meta n'écoute que de l'autre côté.
   studio:
     profiles: [studio]
     networks: [tableau]
     logging: *journal
   meta:
     profiles: [studio]
-    networks: [tableau]
+    networks:
+      tableau: { aliases: [meta-tableau] }
+      coulisse: {}
+    environment:
+      PG_META_HOST: meta-tableau
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://meta-tableau:8080/health').then((r) => {if (r.status !== 200) throw new Error(r.status)})"]
     logging: *journal
 
   # Seul Caddy est ouvert sur Internet. Docker passe à travers le pare-feu : ne publiez rien d'autre.
@@ -50,30 +58,121 @@ services:
       GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOTRUE_EXTERNAL_GOOGLE_SECRET: ${GOOGLE_SECRET:-}
       GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
-      GOTRUE_EXTERNAL_GITHUB_ENABLED: ${GITHUB_ENABLED:-false}
-      GOTRUE_EXTERNAL_GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
-      GOTRUE_EXTERNAL_GITHUB_SECRET: ${GITHUB_SECRET:-}
-      GOTRUE_EXTERNAL_GITHUB_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
-      GOTRUE_EXTERNAL_DISCORD_ENABLED: ${DISCORD_ENABLED:-false}
-      GOTRUE_EXTERNAL_DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
-      GOTRUE_EXTERNAL_DISCORD_SECRET: ${DISCORD_SECRET:-}
-      GOTRUE_EXTERNAL_DISCORD_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
       GOTRUE_EXTERNAL_APPLE_ENABLED: ${APPLE_ENABLED:-false}
       GOTRUE_EXTERNAL_APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
       GOTRUE_EXTERNAL_APPLE_SECRET: ${APPLE_SECRET:-}
       GOTRUE_EXTERNAL_APPLE_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
-      GOTRUE_EXTERNAL_FACEBOOK_ENABLED: ${FACEBOOK_ENABLED:-false}
-      GOTRUE_EXTERNAL_FACEBOOK_CLIENT_ID: ${FACEBOOK_CLIENT_ID:-}
-      GOTRUE_EXTERNAL_FACEBOOK_SECRET: ${FACEBOOK_SECRET:-}
-      GOTRUE_EXTERNAL_FACEBOOK_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_GITHUB_ENABLED: ${GITHUB_ENABLED:-false}
+      GOTRUE_EXTERNAL_GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_GITHUB_SECRET: ${GITHUB_SECRET:-}
+      GOTRUE_EXTERNAL_GITHUB_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
       GOTRUE_EXTERNAL_AZURE_ENABLED: ${AZURE_ENABLED:-false}
       GOTRUE_EXTERNAL_AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}
       GOTRUE_EXTERNAL_AZURE_SECRET: ${AZURE_SECRET:-}
       GOTRUE_EXTERNAL_AZURE_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_AZURE_URL: ${AZURE_URL:-}
+      GOTRUE_EXTERNAL_FACEBOOK_ENABLED: ${FACEBOOK_ENABLED:-false}
+      GOTRUE_EXTERNAL_FACEBOOK_CLIENT_ID: ${FACEBOOK_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_FACEBOOK_SECRET: ${FACEBOOK_SECRET:-}
+      GOTRUE_EXTERNAL_FACEBOOK_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_DISCORD_ENABLED: ${DISCORD_ENABLED:-false}
+      GOTRUE_EXTERNAL_DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_DISCORD_SECRET: ${DISCORD_SECRET:-}
+      GOTRUE_EXTERNAL_DISCORD_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
       GOTRUE_EXTERNAL_TWITCH_ENABLED: ${TWITCH_ENABLED:-false}
       GOTRUE_EXTERNAL_TWITCH_CLIENT_ID: ${TWITCH_CLIENT_ID:-}
       GOTRUE_EXTERNAL_TWITCH_SECRET: ${TWITCH_SECRET:-}
       GOTRUE_EXTERNAL_TWITCH_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_X_ENABLED: ${X_ENABLED:-false}
+      GOTRUE_EXTERNAL_X_CLIENT_ID: ${X_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_X_SECRET: ${X_SECRET:-}
+      GOTRUE_EXTERNAL_X_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_LINKEDIN_OIDC_ENABLED: ${LINKEDIN_OIDC_ENABLED:-false}
+      GOTRUE_EXTERNAL_LINKEDIN_OIDC_CLIENT_ID: ${LINKEDIN_OIDC_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_LINKEDIN_OIDC_SECRET: ${LINKEDIN_OIDC_SECRET:-}
+      GOTRUE_EXTERNAL_LINKEDIN_OIDC_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_SLACK_OIDC_ENABLED: ${SLACK_OIDC_ENABLED:-false}
+      GOTRUE_EXTERNAL_SLACK_OIDC_CLIENT_ID: ${SLACK_OIDC_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_SLACK_OIDC_SECRET: ${SLACK_OIDC_SECRET:-}
+      GOTRUE_EXTERNAL_SLACK_OIDC_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_GITLAB_ENABLED: ${GITLAB_ENABLED:-false}
+      GOTRUE_EXTERNAL_GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_GITLAB_SECRET: ${GITLAB_SECRET:-}
+      GOTRUE_EXTERNAL_GITLAB_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_GITLAB_URL: ${GITLAB_URL:-}
+      GOTRUE_EXTERNAL_BITBUCKET_ENABLED: ${BITBUCKET_ENABLED:-false}
+      GOTRUE_EXTERNAL_BITBUCKET_CLIENT_ID: ${BITBUCKET_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_BITBUCKET_SECRET: ${BITBUCKET_SECRET:-}
+      GOTRUE_EXTERNAL_BITBUCKET_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_NOTION_ENABLED: ${NOTION_ENABLED:-false}
+      GOTRUE_EXTERNAL_NOTION_CLIENT_ID: ${NOTION_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_NOTION_SECRET: ${NOTION_SECRET:-}
+      GOTRUE_EXTERNAL_NOTION_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_SPOTIFY_ENABLED: ${SPOTIFY_ENABLED:-false}
+      GOTRUE_EXTERNAL_SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_SPOTIFY_SECRET: ${SPOTIFY_SECRET:-}
+      GOTRUE_EXTERNAL_SPOTIFY_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_FIGMA_ENABLED: ${FIGMA_ENABLED:-false}
+      GOTRUE_EXTERNAL_FIGMA_CLIENT_ID: ${FIGMA_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_FIGMA_SECRET: ${FIGMA_SECRET:-}
+      GOTRUE_EXTERNAL_FIGMA_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_ZOOM_ENABLED: ${ZOOM_ENABLED:-false}
+      GOTRUE_EXTERNAL_ZOOM_CLIENT_ID: ${ZOOM_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_ZOOM_SECRET: ${ZOOM_SECRET:-}
+      GOTRUE_EXTERNAL_ZOOM_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_SNAPCHAT_ENABLED: ${SNAPCHAT_ENABLED:-false}
+      GOTRUE_EXTERNAL_SNAPCHAT_CLIENT_ID: ${SNAPCHAT_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_SNAPCHAT_SECRET: ${SNAPCHAT_SECRET:-}
+      GOTRUE_EXTERNAL_SNAPCHAT_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_KAKAO_ENABLED: ${KAKAO_ENABLED:-false}
+      GOTRUE_EXTERNAL_KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_KAKAO_SECRET: ${KAKAO_SECRET:-}
+      GOTRUE_EXTERNAL_KAKAO_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_WORKOS_ENABLED: ${WORKOS_ENABLED:-false}
+      GOTRUE_EXTERNAL_WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_WORKOS_SECRET: ${WORKOS_SECRET:-}
+      GOTRUE_EXTERNAL_WORKOS_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_FLY_ENABLED: ${FLY_ENABLED:-false}
+      GOTRUE_EXTERNAL_FLY_CLIENT_ID: ${FLY_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_FLY_SECRET: ${FLY_SECRET:-}
+      GOTRUE_EXTERNAL_FLY_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_KEYCLOAK_ENABLED: ${KEYCLOAK_ENABLED:-false}
+      GOTRUE_EXTERNAL_KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_KEYCLOAK_SECRET: ${KEYCLOAK_SECRET:-}
+      GOTRUE_EXTERNAL_KEYCLOAK_REDIRECT_URI: ${API_EXTERNAL_URL}/callback
+      GOTRUE_EXTERNAL_KEYCLOAK_URL: ${KEYCLOAK_URL:-}
+      GOTRUE_EXTERNAL_WEB3_ETHEREUM_ENABLED: ${WEB3_ETHEREUM_ENABLED:-false}
+      GOTRUE_EXTERNAL_WEB3_SOLANA_ENABLED: ${WEB3_SOLANA_ENABLED:-false}
+      # Entrer avec un numéro de téléphone.
+      GOTRUE_SMS_PROVIDER: ${SMS_PROVIDER:-twilio}
+      GOTRUE_SMS_OTP_EXP: ${SMS_OTP_EXP:-300}
+      GOTRUE_SMS_OTP_LENGTH: ${SMS_OTP_LENGTH:-6}
+      GOTRUE_SMS_MAX_FREQUENCY: ${SMS_MAX_FREQUENCY:-60s}
+      GOTRUE_SMS_TEMPLATE: ${SMS_TEMPLATE:-}
+      GOTRUE_SMS_TEST_OTP: ${SMS_TEST_OTP:-}
+      GOTRUE_RATE_LIMIT_SMS_SENT: ${MILLIONS_SMS_PAR_HEURE:-30}
+      GOTRUE_SMS_TWILIO_ACCOUNT_SID: ${SMS_TWILIO_ACCOUNT_SID:-}
+      GOTRUE_SMS_TWILIO_AUTH_TOKEN: ${SMS_TWILIO_AUTH_TOKEN:-}
+      GOTRUE_SMS_TWILIO_MESSAGE_SERVICE_SID: ${SMS_TWILIO_MESSAGE_SERVICE_SID:-}
+      GOTRUE_SMS_TWILIO_VERIFY_ACCOUNT_SID: ${SMS_TWILIO_ACCOUNT_SID:-}
+      GOTRUE_SMS_TWILIO_VERIFY_AUTH_TOKEN: ${SMS_TWILIO_AUTH_TOKEN:-}
+      GOTRUE_SMS_TWILIO_VERIFY_MESSAGE_SERVICE_SID: ${SMS_TWILIO_MESSAGE_SERVICE_SID:-}
+      GOTRUE_SMS_VONAGE_API_KEY: ${SMS_VONAGE_API_KEY:-}
+      GOTRUE_SMS_VONAGE_API_SECRET: ${SMS_VONAGE_API_SECRET:-}
+      GOTRUE_SMS_VONAGE_FROM: ${SMS_VONAGE_FROM:-}
+      GOTRUE_SMS_MESSAGEBIRD_ACCESS_KEY: ${SMS_MESSAGEBIRD_ACCESS_KEY:-}
+      GOTRUE_SMS_MESSAGEBIRD_ORIGINATOR: ${SMS_MESSAGEBIRD_ORIGINATOR:-}
+      GOTRUE_SMS_TEXTLOCAL_API_KEY: ${SMS_TEXTLOCAL_API_KEY:-}
+      GOTRUE_SMS_TEXTLOCAL_SENDER: ${SMS_TEXTLOCAL_SENDER:-}
+      GOTRUE_MFA_PHONE_ENROLL_ENABLED: ${MILLIONS_MFA_TELEPHONE:-false}
+      GOTRUE_MFA_PHONE_VERIFY_ENABLED: ${MILLIONS_MFA_TELEPHONE:-false}
+      # Contre les robots.
+      GOTRUE_SECURITY_CAPTCHA_ENABLED: ${CAPTCHA_ENABLED:-false}
+      GOTRUE_SECURITY_CAPTCHA_PROVIDER: ${CAPTCHA_PROVIDER:-turnstile}
+      GOTRUE_SECURITY_CAPTCHA_SECRET: ${CAPTCHA_SECRET:-}
+      # Connexion d'entreprise (SAML).
+      GOTRUE_SAML_ENABLED: ${SAML_ENABLED:-false}
+      GOTRUE_SAML_PRIVATE_KEY: ${SAML_PRIVATE_KEY:-}
 
   storage:
     networks: [default, images]
@@ -83,10 +182,12 @@ services:
 
   # La base, l'API et le temps réel sont réglés pour la taille du serveur : voir outils/taille.sh.
   db:
-    networks: [default, tableau]
+    networks: [default, coulisse]
     logging: *journal
     shm_size: 1g # les grosses requêtes partagent leur travail par là. D'origine, 64 Mo : elles échouent.
     volumes:
+      - ../code/serveur/acces-base.conf:/etc/millions/acces.conf:ro
+      - ../code/serveur/base-continu.conf:/etc/postgresql-custom/conf.d/70-continu.conf:ro
       - ../reglages/base.conf:/etc/postgresql-custom/conf.d/80-millions.conf:ro
       - ../reglages/perso.conf:/etc/postgresql-custom/conf.d/90-perso.conf:ro
   rest:
@@ -161,6 +262,7 @@ services:
       MILLIONS_MOT_DE_PASSE: ${MILLIONS_MOT_DE_PASSE}
       MILLIONS_SECRET: ${MILLIONS_SECRET}
       MILLIONS_ADRESSE_PUBLIQUE: ${SUPABASE_PUBLIC_URL}
+      MILLIONS_ADRESSE_CONSOLE: ${MILLIONS_CONSOLE}
       MILLIONS_STUDIO: ${MILLIONS_STUDIO:-}
       MILLIONS_COUT_MENSUEL: ${MILLIONS_COUT_MENSUEL:-0}
       MILLIONS_BUDGET_MENSUEL: ${MILLIONS_BUDGET_MENSUEL:-30}
@@ -183,6 +285,8 @@ services:
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
     volumes:
       - ../sauvegardes:/sauvegardes
+      # Monté à part, ce dossier ne peut pas être remplacé d'ici par un lien vers un autre du serveur.
+      - ../sauvegardes/continu:/sauvegardes/continu:ro
       - ../code/serveur/supabase-ca.crt:/supabase-ca.crt:ro
       # Elle n'a aucun accès à Docker : elle dépose une demande, outils/ouvrier.sh la contrôle et répond.
       - ../demandes:/atelier/demandes
@@ -265,8 +369,39 @@ services:
       auth: { condition: service_healthy }
       storage: { condition: service_healthy }
 
+  # Chaque changement de la base, à l'instant : de quoi revenir à la minute, et ne presque rien perdre avec le serveur.
+  continu:
+    container_name: millions-continu
+    logging: *journal
+    image: ${MILLIONS_IMAGE_BASE}
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    entrypoint: ["sh", "/continu.sh"]
+    command: []
+    environment:
+      PGHOST: ${POSTGRES_HOST}
+      PGPORT: ${POSTGRES_PORT}
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: supabase_admin
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      JOURS: ${MILLIONS_RETOUR_JOURS:-7}
+      TZ: ${MILLIONS_FUSEAU:-Europe/Paris}
+    volumes:
+      - ../code/serveur/continu.sh:/continu.sh:ro
+      - ../sauvegardes/continu:/continu
+    depends_on:
+      db: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      storage: { condition: service_healthy }
+
 networks:
   tableau:
+  coulisse:
   images:
 
 volumes:

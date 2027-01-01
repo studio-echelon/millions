@@ -3,7 +3,7 @@
 import fsp from 'node:fs/promises'; import path from 'node:path'; import crypto from 'node:crypto';
 
 const NOM = /^(_shared|[a-z][a-z0-9_-]{0,47})$/; const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
-const SERVICES = ['db', 'auth', 'rest', 'realtime', 'storage', 'imgproxy', 'functions', 'api-gw', 'supavisor', 'studio', 'meta', 'caddy', 'console', 'guichet', 'sauvegarde'];
+const SERVICES = ['db', 'auth', 'rest', 'realtime', 'storage', 'imgproxy', 'functions', 'api-gw', 'supavisor', 'studio', 'meta', 'caddy', 'console', 'guichet', 'sauvegarde', 'continu'];
 
 export function creerAtelier({ racine, liste, fonctions, sauvegardes, essayer, refuse }) {
   const D = path.join(racine, 'demandes'); const P = path.join(racine, 'reponses');
@@ -50,6 +50,9 @@ export function creerAtelier({ racine, liste, fonctions, sauvegardes, essayer, r
   const service = (s) => (SERVICES.includes(s) ? s : refuse(400, `Service inconnu. Choisissez parmi : ${SERVICES.join(', ')}`));
   const journaux = async (s) => ({ service: service(s), lignes: (await demander(30, 'journaux', service(s))).texte });
   const redemarrer = async (s, secondes) => (['console', 'caddy'].includes(service(s)) ? { id: await poser('redemarrer', s), etat: 'encours', texte: `${s} redémarre, la liaison se coupe quelques secondes` } : demander(secondes ?? 100, 'redemarrer', s));
+  /* ---------- la base et les projets ---------- */
+  const suivi = async (secondes, ...l) => (secondes ? demander(secondes, ...l) : { id: await poser(...l), etat: 'attente' });
+  const revenir = (quand, secondes) => suivi(secondes, 'revenir', String(quand)); const projets = () => demander(40, 'projets'); const projet = (secondes, ...l) => suivi(secondes, 'projet', ...l);
   const secret = (nom, valeur) => (/^[A-Z][A-Z0-9_]{1,60}$/.test(nom) ? demander(100, ...(valeur === null ? ['oublier', nom] : ['secret', nom, String(valeur)])) : refuse(400, 'Le nom est en majuscules : MA_CLE'));
 
   /* ---------- Edge Functions ---------- */
@@ -86,5 +89,5 @@ export function creerAtelier({ racine, liste, fonctions, sauvegardes, essayer, r
     const ancienne = await garderAncienne(bon(nom)) || refuse(404, 'Cette fonction n’existe pas.'); try { await fsp.rm(path.join(fonctions, nom), { recursive: true }); } catch (e) { return droits(e); }
     await demander(100, 'redemarrer', 'functions'); return { ok: true, gardee_dans: `sauvegardes/${ancienne}` };
   }
-  return { SERVICES, reponse: (id) => (/^[a-f0-9]{24}$/.test(id) ? reponse(id) : refuse(400, 'Demande inconnue.')), reglages, changer, journaux, redemarrer, secret, listeFonctions, lireFonction, poserFonction, retirerFonction };
+  return { SERVICES, reponse: (id) => (/^[a-f0-9]{24}$/.test(id) ? reponse(id) : refuse(400, 'Demande inconnue.')), reglages, changer, journaux, redemarrer, revenir, projets, projet, secret, listeFonctions, lireFonction, poserFonction, retirerFonction };
 }

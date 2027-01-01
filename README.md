@@ -14,7 +14,10 @@ Dans la console :
 - **Schéma** : toutes les tables et leurs liens sur une carte qu'on déplace et qu'on agrandit.
 - **Requêtes** : couleurs, propositions au clavier, historique gardé dans votre navigateur, résultat en tableau ou en barres, export CSV.
 - **Tables** : créer une table sans écrire de SQL, modifier une ligne sur le côté, voir colonnes, règles d'accès et index.
-- **Réglages** : adresse du site, connexion avec Google, GitHub ou cinq autres, courriels, alertes, paiements, clés des fonctions. Rien à taper sur le serveur.
+- **Réglages** : adresse du site, [façons d'entrer](#les-façons-dentrer), courriels, alertes, paiements, clés des fonctions. Rien à taper sur le serveur.
+- **Sauvegardes** : revenir à la minute voulue, ou reprendre une sauvegarde.
+- **Équipe** : chacun son nom, son mot de passe et ses droits.
+- **Projets** : plusieurs sites sur le même serveur, et des copies d'essai.
 - **Activité** : requêtes, connexions, processeur et mémoire, une mesure par minute sur 24 heures. Elle repart de zéro si la console redémarre.
 - **Clair ou sombre**, sur ordinateur et sur téléphone.
 
@@ -90,13 +93,16 @@ Les deux partagent le même serveur : s'il tombe ou s'il sature, les deux s'arr�
 Tapez `millions` sur le serveur : elle dit ce qui marche, ce qui cloche, et comment le régler.
 
 ```
-Services : 15 sur 15 en marche
+Services : 16 sur 16 en marche
 Console : https://console.exemple.fr
 API : https://api.exemple.fr
 Disque : 31 % pris, 66G libres
 Mémoire : 2175 Mo sur 11940
 Dernière sauvegarde : il y a 12 min, 24 gardées
+Retour à la minute : possible jusqu'à il y a 9 s
 Copie ailleurs : il y a 40 min
+  et la base, il y a 6 s
+Serveur de secours : prêt à prendre la suite
 Tout va bien.
 ```
 
@@ -109,7 +115,8 @@ Tout est rangé dans un seul dossier, avec un mode d'emploi que Claude lit en ar
 ├── sites/         un fichier par site web
 ├── www/           les pages de ces sites
 ├── reglages/      la base, réglée pour la taille du serveur
-├── sauvegardes/   la base, toutes les heures
+├── sauvegardes/   la base, toutes les heures, et son journal
+├── projets/       vos autres projets, rangés comme celui-ci
 ├── journaux/      copie externe, dernière restauration
 └── code/          Millions
 ```
@@ -124,7 +131,7 @@ Studio, le tableau de bord officiel de Supabase, est installé aussi, protégé 
 Ensuite :
 
 1. **Courriels.** Console, page **Réglages**. Sans ça, ni confirmation d'inscription ni mot de passe oublié.
-2. **Copie ailleurs.** `millions copie u123456@u123456.your-storagebox.de 23`. Une sauvegarde gardée sur le même serveur disparaît avec lui.
+2. **Copie ailleurs.** `millions copie u123456@u123456.your-storagebox.de 23`. Une sauvegarde gardée sur le même serveur disparaît avec lui. Ou mieux, [un second serveur prêt à prendre la suite](#un-second-serveur-prêt-à-prendre-la-suite).
 3. **Vos sites.** Copiez l'exemple de `/opt/millions/sites`, puis `millions sites`. Un fichier mal écrit est refusé sans rien couper.
 
 ## Venir de Supabase
@@ -162,6 +169,87 @@ Pour essayer sans risque : vos sites restent sur Supabase, et Millions suit tout
 
 Ce n'est pas instantané : entre deux passages, Millions a du retard. Les ajouts suivent : tables, colonnes, index, règles. Un type, une fonction ou une règle modifiés là-bas ne suivent pas, la page les liste. Si un compte est supprimé là-bas puis recréé avec la même adresse, l'ancien reste ici et le nouveau ne peut pas entrer : l'écart s'affiche, à vous de choisir lequel garder. Avant de basculer un site, rattrapez une dernière fois, puis arrêtez le doublon.
 
+## Revenir à la minute
+
+![La page Sauvegardes](docs/sauvegardes.png)
+
+Une table effacée par erreur à 14 h 32 ? Console, page **Sauvegardes** : choisissez 14 h 31, puis « Revenir ». Ou sur le serveur : `millions revenir '2027-01-31 14:31'`.
+
+- La base note chaque changement au moment où elle l'écrit. On peut revenir à n'importe quelle seconde des 7 derniers jours (moins si le disque se remplit).
+- La base du bon moment se prépare à côté, vos sites continuent. Ils n'attendent que le temps d'échanger les deux : 10 à 15 secondes dans nos essais, sur une petite base.
+- **Rien n'est jeté.** La base d'avant le retour est gardée. Vous la reprenez, ou vous l'effacez quand vous êtes sûr. Il faut donc de la place pour deux.
+- Toute la base revient, comptes compris. Les fichiers envoyés, eux, ne bougent pas.
+
+## Un second serveur, prêt à prendre la suite
+
+Avec un seul serveur, une panne de la machine coupe vos sites le temps d'en refaire une autre. Un second serveur Ubuntu ou Debian, neuf, de la même taille ou presque, évite ça. Sur le premier :
+
+```sh
+millions secours root@ADRESSE-DU-SECOND
+```
+
+Il installe tout là-bas, puis lui envoie chaque changement de la base toutes les 10 secondes et les fichiers de vos visiteurs chaque minute. Le second suit sans répondre à personne. C'est aussi votre copie ailleurs : il garde les mêmes sauvegardes.
+
+Le jour où le premier est perdu, sur le second :
+
+```sh
+millions secours prendre
+```
+
+Puis faites mener vos noms de domaine à son adresse. Il a déjà vos clés et vos certificats HTTPS : vos sites n'ont rien à changer.
+
+| Essayé avec un second serveur simulé, qui a son propre système et son propre Docker | Résultat |
+|---|---|
+| Le premier meurt d'un coup, pendant qu'on écrit | Il répond 28 s après votre commande. Les 6 dernières secondes d'écritures sont perdues : 14 lignes sur 182. Comptez 10 à 15 secondes au plus |
+| On bascule exprès, le premier marche encore | Aucune écriture perdue. Vos sites attendent 52 s, le temps que le premier donne tout |
+| Le premier se rallume après coup | Il voit que l'autre a pris la suite, et s'arrête de lui-même |
+
+- **C'est vous qui décidez.** Le second vous prévient quand le premier se tait depuis 5 minutes, par votre adresse d'alerte, mais ne bascule jamais seul : deux serveurs qui écrivent chacun de leur côté, ce serait des données perdues.
+- **Le nom de domaine** met du temps à suivre : réglez sa durée de vie (TTL) à 5 minutes dès maintenant. Une adresse IP que votre hébergeur déplace d'un serveur à l'autre va plus vite.
+- Le secours suit le premier projet. Les autres ont leur copie ailleurs : `millions -p NOM copie`.
+
+## À plusieurs dans la console
+
+![La page Équipe](docs/equipe.png)
+
+Page **Équipe**, « Inviter » : vous obtenez un lien à envoyer, valable 3 jours et une seule fois. La personne y choisit son mot de passe.
+
+| Accès | Ce qu'il permet |
+|---|---|
+| Lecture | Regarder les tables, les comptes et l'état du serveur. Aucun changement, aucun secret |
+| Édition | En plus : changer les données, les tables, les comptes et les fichiers. Il peut donc tout lire dans la base |
+| Administration | En plus : réglages, clés, projets, sauvegardes, retours en arrière |
+| Propriétaire | Vous, avec le mot de passe du serveur. Lui seul gère l'équipe |
+
+La page garde qui a fait quoi. Retirer quelqu'un le déconnecte aussitôt, lui et son Claude. Changer son mot de passe aussi coupe ce qu'on avait branché. Un administrateur a pu copier les clés du serveur, et un éditeur celles rangées dans la base : après leur départ, changez-les.
+
+## Plusieurs projets, et des copies d'essai
+
+![La page Projets](docs/projets.png)
+
+Page **Projets**, ou `millions projet creer boutique`. Chaque projet a sa base, ses clés, ses comptes, sa console et ses sauvegardes : un problème chez l'un ne touche pas les données des autres. Ses adresses sont `api.boutique.exemple.fr` et `console.boutique.exemple.fr` : chez votre hébergeur de domaine, le nom `*.boutique.exemple.fr` les mène à votre serveur.
+
+Un projet de plus prend environ 1,3 Go de mémoire au repos. Il lui en faut 2,5 de libres pour s'installer. Tous partagent la même machine : s'il y en a un qui la sature, les autres ralentissent.
+
+**Une copie d'essai** reprend la structure d'un projet, avec ou sans ses données. Vous, ou Claude, y essayez un changement. « Publier » l'applique ensuite à l'original, d'un bloc : tout passe, ou rien. Une sauvegarde part avant. Seuls les changements faits par migration se publient (c'est ce que fait Claude), et les Edge Functions se reportent à part.
+
+Retirer un projet n'efface rien : son dossier part dans `/opt/millions/retires`.
+
+## Les façons d'entrer
+
+Page **Réglages**. L'adresse et le mot de passe marchent dès le départ. En plus :
+
+| Entrer avec | Ce qu'il faut |
+|---|---|
+| Google, Apple, GitHub, Microsoft, Facebook, Discord, Twitch, X, LinkedIn, Slack, GitLab, Bitbucket, Notion, Spotify, Figma, Zoom, Snapchat, Kakao, WorkOS, Fly.io, Keycloak | Un identifiant et un secret, créés chez le fournisseur. L'adresse de retour à lui donner est affichée |
+| Un code par SMS | Un compte chez Twilio, MessageBird, Vonage ou Textlocal, qui facture chaque message |
+| Le compte d'une entreprise (SAML) | La fiche de l'entreprise, qu'elle vous donne. Elle ne sert qu'aux adresses de son domaine |
+| Un portefeuille Ethereum ou Solana | Rien |
+
+Contre les faux comptes, on peut exiger une preuve anti-robot : hCaptcha ou Turnstile.
+
+Essayé jusqu'au bout avec un vrai Keycloak : compte, entreprise signée, réponse rejouée ou retouchée refusée. Pour les vingt autres, on a vérifié qu'ils mènent chez le bon fournisseur avec le bon identifiant. Aucun vrai SMS n'a été envoyé : le code marche avec des numéros d'essai.
+
 ## Est-ce aussi bien que Supabase ?
 
 Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, fichiers et fonctions répondent de la même façon. Ce qui change est autour.
@@ -169,13 +257,15 @@ Pour vos sites, ce sont les mêmes logiciels : base, comptes, API, temps réel, 
 | | Supabase | Millions |
 |---|---|---|
 | Code de vos sites | | Le même, sauf l'adresse et la clé |
-| Panne du serveur | Leur équipe s'en occupe | Vous, avec la dernière sauvegarde |
+| Panne du serveur | Leur équipe s'en occupe | Vous, avec un second serveur déjà prêt ou la copie ailleurs |
 | Mises à jour | Faites pour vous | Une commande à lancer |
-| Retour en arrière | À la minute, en option payante | À l'heure près sur 24 heures, puis un par jour pendant 7 jours |
+| Retour en arrière | À la minute, en option payante | À la seconde sur 7 jours, compris |
 | Fichiers loin du serveur | Servis par un CDN mondial | Servis depuis un seul endroit |
-| Copies de test (branches) | Oui | Non |
+| Copies de test (branches) | Oui, liées à GitHub | Oui, à publier d'un clic. Pas de lien avec GitHub |
+| Plusieurs projets, plusieurs personnes | Oui | Oui, tant que la mémoire du serveur suffit |
+| Certifications (SOC 2, HIPAA) | Oui, selon la formule | Non |
 | Console | Très complète | Studio, leur tableau de bord en version auto-hébergée, plus la console Millions |
-| Assistance | Oui | Non |
+| Assistance | Une équipe | Aucune : vous, et votre assistant |
 
 ## Brancher Claude (MCP)
 
@@ -201,6 +291,8 @@ claude mcp add --transport http millions https://console.exemple.fr/mcp --header
 | `brancher_un_site`, `types_typescript` | De quoi relier un site : adresse, clé publique, code, types de la base |
 | `lister_fonctions`, `lire_fonction`, `lister_migrations`, `modeles_prets` | Ce qui est déjà en place |
 | `lire_reglages`, `journaux` | Les réglages, sans aucun secret, et ce que dit chaque service |
+| `points_de_retour` | De quand à quand on peut revenir en arrière |
+| `lister_projets`, `changements_de_la_copie` | Les projets du serveur, et ce qu'une copie d'essai a de neuf |
 
 ### Le laisser tout faire
 
@@ -215,10 +307,18 @@ Au départ, Claude regarde sans toucher. Dans la console, page **Réglages**, ch
 | `changer_reglages`, `redemarrer_service` | Règle le serveur. Si un service refuse de repartir, l'ancien réglage revient |
 | `poser_modele`, `creer_dossier_de_fichiers` | Commentaires, messages privés, abonnements, dossiers de fichiers |
 | `ecrire_sql` | Modifie des données |
+| `revenir_a_la_minute` | Remet la base comme à un moment choisi |
+| `creer_projet`, `publier_la_copie` | Un projet ou une copie d'essai de plus, puis ses changements sur l'original |
 
 Un mot de passe ou une clé ne passe jamais par la discussion : Claude refuse de les régler, vous les mettez dans la page Réglages, et ils ne se réaffichent nulle part. Claude ne peut pas non plus changer lui-même ce qu'il a le droit de faire.
 
-Ces outils couvrent ceux du serveur MCP de Supabase, sauf les branches de test, la création de projets et la recherche dans leur documentation.
+Ces outils couvrent ceux du serveur MCP de Supabase, sauf la recherche dans leur documentation.
+
+### Depuis claude.ai
+
+Dans claude.ai : Paramètres, **Connecteurs**, ajoutez un connecteur personnalisé avec l'adresse `https://console.exemple.fr/mcp`. Votre console s'ouvre et demande si vous êtes d'accord : vous choisissez là s'il regarde ou s'il fait tout. Aucun jeton à copier.
+
+Chaque personne de l'équipe branche le sien, et il n'a jamais plus de droits qu'elle. La page Branchement liste ces accès et les coupe un par un. Essayé avec la bibliothèque officielle du protocole, pas encore avec claude.ai lui-même.
 
 ### Les commandes
 
@@ -232,7 +332,6 @@ Pour ajouter la vôtre, dites à Claude « ajoute une commande qui me donne les 
 - Il ne permet pas de lire les mots de passe, même chiffrés, ni les jetons de connexion des visiteurs, ni le Vault. Une clé écrite en dur dans une fonction ou un déclencheur reste lisible : rangez-la dans le Vault.
 - « Il fait tout » donne tous les droits sur vos données à qui tient le jeton, et une fonction peut lire les clés que vous lui confiez. Gardez ce mode pour votre propre Claude. Sur le serveur : `millions claude tout` ou `millions claude lecture`. Pour tout couper : `millions regler MILLIONS_MCP_JETON ""`. Pour rouvrir : un jeton de 32 caractères au moins.
 - La lecture passe par un utilisateur PostgreSQL à part, `millions_lecture`, qui n'a aucun droit d'écriture ni sur les fichiers du serveur.
-- L'accès marche avec les logiciels qui savent envoyer un jeton, comme Claude Code. Les connecteurs de claude.ai demandent une connexion OAuth, que Millions n'a pas.
 
 L'assistant est prié de lire `bilan` au début de chaque discussion. Il ne regarde rien quand il est fermé : pour être prévenu quand même, réglez les alertes ci-dessous.
 
@@ -318,16 +417,16 @@ Mesuré sur une machine GitHub de 4 cœurs et 16 Go, la taille d'un VPS courant,
 
 | Visiteurs en même temps | Demandes par seconde | La moitié servies en | 95 % servies en | Ratées |
 |---|---|---|---|---|
-| 1 000 | 497 | 2 ms | 4 ms | 0 |
-| 3 000 | 1 469 | 7 ms | 0,54 s | 0 |
-| 6 000 | 1 435 | 2,6 s | 6,9 s | 0 |
+| 1 000 | 497 | 2 ms | 6 ms | 0 |
+| 3 000 | 1 420 | 16 ms | 0,38 s | 0 |
+| 6 000 | 1 444 | 2,3 s | 7,8 s | 2 sur 43 000 |
 
-Le moins bon de cinq passages : au meilleur, 95 % des demandes passent en 5 ms à 3 000 visiteurs, et en 1,2 s à 6 000. Chaque visiteur fait une demande toutes les 1 à 3 secondes, une sur dix écrit. Toutes les écritures confirmées étaient en base. Au-delà de 3 000 visiteurs actifs en même temps, rien ne se perd mais tout ralentit : il faut plus de cœurs.
+Le moins bon de six passages : au meilleur, 95 % des demandes passent en 6 ms à 3 000 visiteurs, et en 1,8 s à 6 000. Chaque visiteur fait une demande toutes les 1 à 3 secondes, une sur dix écrit. Toutes les écritures confirmées étaient en base. Au-delà de 3 000 visiteurs actifs en même temps, tout ralentit : il faut plus de cœurs.
 
 - **Serveur agrandi ?** `millions taille`. La commande `millions` vous le rappelle.
 - **Vos propres réglages PostgreSQL** vont dans `reglages/perso.conf`, que Millions ne modifie jamais. `millions regler MILLIONS_TAILLE fixe` arrête le réglage automatique.
 - **Cloudflare devant ?** `millions relais cloudflare`. Sans ça, tous vos visiteurs semblent venir de la même adresse, et le frein contre les essais de mots de passe les bloque ensemble.
-- **Les limites.** 10 000 connectés en temps réel au plus. Et un seul serveur : s'il tombe, le site tombe. Pour un site où chaque minute d'arrêt coûte cher, c'est Supabase qu'il faut.
+- **Les limites.** 10 000 connectés en temps réel au plus. Et un seul serveur travaille à la fois : s'il tombe, il faut votre commande pour que [le second](#un-second-serveur-prêt-à-prendre-la-suite) prenne la suite. Pour un site où chaque minute d'arrêt coûte cher, c'est une équipe jour et nuit qu'il faut, donc Supabase.
 
 ## Vérifier la charge
 
@@ -335,7 +434,7 @@ Le moins bon de cinq passages : au meilleur, 95 % des demandes passent en 5 ms �
 node outils/charge.mjs 250 40 https://www.exemple.fr/ https://www.exemple.fr/modele.glb
 ```
 
-Mesuré sur une vraie installation, une machine GitHub de 2 cœurs et 8 Go qui jouait aussi les visiteurs : 250 personnes, une page et trois lectures dans la base chacune, toutes les 1 à 3 secondes. 4 937 demandes, aucune ratée, 95 % servies en moins de 10 ms, 2,2 Go de mémoire pris. Entre un vrai visiteur et votre serveur, il faut ajouter le trajet sur Internet.
+Mesuré sur une vraie installation, une machine GitHub de 4 cœurs et 16 Go qui jouait aussi les visiteurs : 250 personnes, une page et trois lectures dans la base chacune, toutes les 1 à 3 secondes. 4 960 demandes, aucune ratée, 95 % servies en 3 ms, 2,5 Go de mémoire pris. Entre un vrai visiteur et votre serveur, il faut ajouter le trajet sur Internet.
 
 ## Ce qu'on lui a fait subir
 
@@ -343,13 +442,15 @@ Rejoué à chaque envoi sur GitHub, sur une installation neuve :
 
 | Panne provoquée | Résultat |
 |---|---|
-| Les 15 services tués un par un, puis tous au même instant | Tout revient seul, en 45 s environ |
-| Base tuée trois fois pendant que 40 personnes écrivent | Trois passages, de 8 694 à 16 941 écritures confirmées, aucune perdue. Pendant la panne, le site reçoit des refus et doit réessayer |
+| Les 16 services tués un par un, puis tous au même instant | Tout revient seul, en 45 s environ |
+| Base tuée trois fois pendant que 40 personnes écrivent | Quatre passages, de 5 539 à 16 941 écritures confirmées, aucune perdue. Pendant la panne, le site reçoit des refus et doit réessayer |
 | Docker redémarré | Tout revient seul, en moins d'une minute |
 | Disque rempli jusqu'au dernier octet | Réglages, clés et données intacts, ça repart dès qu'il y a de la place |
 | Après tout ça, relecture de la base page par page | 382 index et toutes les tables, aucun défaut |
 | Mise à jour cassée | L'ancienne version revient seule |
-| Serveur effacé | Reconstruit depuis la copie externe, avec les mêmes clés, comptes et fichiers |
+| Serveur effacé | Reconstruit depuis la copie externe, avec les mêmes clés, comptes et fichiers. En 33 s avec un envoi toutes les 10 secondes. Au pire de nos essais, 13 écritures perdues sur 74, soit 5 secondes |
+| Table effacée, puis retour à la minute d'avant | Les lignes et les comptes reviennent. L'autre base reste gardée |
+| Premier serveur tué, [le second prend la suite](#un-second-serveur-prêt-à-prendre-la-suite) | Il répond en 28 s, avec les comptes, les fichiers, l'équipe et les clés. 6 secondes d'écritures perdues |
 
 Les attaques sont dans [SECURITY.md](SECURITY.md).
 
@@ -360,32 +461,38 @@ Les attaques sont dans [SECURITY.md](SECURITY.md).
 | Savoir si tout va bien | `millions` |
 | Lire ce que dit un service, le redémarrer | `millions journaux auth`, `millions redemarrer auth` |
 | Changer un réglage | `millions reglages` |
+| Revenir à la minute | `millions revenir`, puis `millions revenir '2027-01-31 14:31'` |
 | Revenir à une sauvegarde | `millions sauvegardes`, puis `millions restaurer FICHIER`. Tout ou rien, et l'état du moment est gardé d'abord |
 | Mettre à jour Millions | `git pull`, puis `sudo sh installer.sh`. Si la nouvelle version ne démarre pas, l'ancienne revient toute seule |
 | Mettre à jour les logiciels de Supabase | `millions mettre-a-jour supabase` |
-| Repartir sur un serveur neuf | `sudo sh installer.sh --reprendre DOSSIER`, avec le dossier `millions/` de la copie externe |
+| Un projet de plus | `millions projet creer NOM`. Ses commandes : `millions -p NOM …` |
+| Un second serveur prêt | `millions secours root@SERVEUR` |
+| Repartir sur un serveur neuf | `sudo sh installer.sh --reprendre DOSSIER`, avec le dossier `millions/` de la copie externe. Puis un projet à la fois : la même commande avec `--projet NOM`, et son dossier `millions-NOM/` |
 | Tout le reste | `millions aide` |
 
 ## Ce que Millions ne fait pas
 
-- Revenir à la minute près : on revient à la dernière sauvegarde, donc jusqu'à une heure en arrière.
-- Tenir debout si le serveur tombe : il n'y en a qu'un.
-- Plusieurs projets : une installation, un projet.
+- Basculer tout seul sur le second serveur : c'est votre décision, et une commande.
+- Une équipe qui veille jour et nuit, des certifications, des serveurs partout dans le monde : ça ne s'écrit pas en code.
+- Répartir la charge sur plusieurs serveurs : le second attend, il ne sert pas.
 - Encaisser sans Stripe : c'est lui qui prend l'argent, avec sa commission. Pour un autre service, votre serveur appelle `noter_paiement`.
-- Les sauvegardes contiennent la base. Les fichiers envoyés par vos visiteurs ne sont gardés en double que par la copie externe.
+- Retourner en arrière pour les fichiers : les sauvegardes et les retours contiennent la base. Les fichiers envoyés par vos visiteurs ne sont gardés en double que par la copie externe.
 
 ## Ce qui n'a pas encore été essayé
 
 - Un VPS public, avec un vrai nom de domaine et HTTPS. Les essais tournent sur des machines GitHub, sans adresse publique.
 - Un transfert depuis un projet hébergé chez Supabase. Il est essayé depuis une autre base, faite avec l'image officielle de Supabase.
-- Un vrai compte Stripe.
+- Un vrai compte Stripe, de vrais SMS, de vrais comptes Google, Apple et les autres jusqu'au bout.
+- Le connecteur de claude.ai lui-même.
+- Le second serveur sur une autre vraie machine : celui de l'essai a son système, son Docker et son réseau, mais il tourne sur le même ordinateur que le premier.
+- Le retour à la minute sur une base de plusieurs dizaines de Go.
 - Le temps réel au-delà de 5 000 connectés, ou par les changements de la base (`postgres_changes`) à fort volume. Les chiffres plus haut sont ceux des salons (`broadcast`).
 
 Pour un site qui a déjà des utilisateurs, gardez Supabase en principal et [Millions en doublon](#garder-les-deux-en-doublon) le temps de vérifier.
 
 ## Essais
 
-`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure, ouvre Studio, transfère une autre base, puis rejoue une mise à jour ratée, une mise à jour réussie, une copie externe et une reprise sur une machine vidée. Il rejoue aussi l'essai du gros site, le passage depuis la version 0.2.0 et l'installation à côté d'un site qui tourne déjà.
+`npm ci --prefix console && npm ci --prefix essais && npm test --prefix essais` lance la console contre un vrai PostgreSQL. Avec `PG_BIN` (dossier des outils PostgreSQL 17 ou plus), un transfert complet est joué en plus. Sur GitHub, chaque envoi installe en plus le tout sur une machine neuve, crée un compte, écrit, sauvegarde, restaure, ouvre Studio, transfère une autre base, puis rejoue une mise à jour ratée, une mise à jour réussie, une copie externe et une reprise sur une machine vidée. À part, il joue un retour à la minute, un second projet avec sa copie d'essai, les façons d'entrer avec un vrai fournisseur d'identité, et un second serveur qui prend la suite. Il rejoue aussi l'essai du gros site, le passage depuis la version publiée et l'installation à côté d'un site qui tourne déjà.
 
 ## Licence
 
